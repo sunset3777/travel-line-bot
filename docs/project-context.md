@@ -222,16 +222,18 @@ Demo 先省略：完整 CI/CD、Excel 匯入、報表、A/B 比較、自建客�
 六條主線：業主溝通、基礎建設、後台與資料、LINE 旅客端、AI、上線與營運。
 路徑：確認範圍 → 基礎建設 → 後台與 LINE 端並行（第一版）→ 加入 AI → 上線。
 
-| 里程碑         | 完成條件                                                             |
-| -------------- | -------------------------------------------------------------------- |
-| M1 基礎建設    | monorepo、Docker Compose、CI；LINE 傳訊息會被原樣回覆                |
-| M2 後台        | tours、departures、faqs、inquiries；seed 6–10 筆範例行程             |
-| M3 LINE 旅客端 | Rich Menu、篩選、卡片、詳細頁、詢問單與通知、轉真人（無 AI 版 Demo） |
-| M4 AI          | LLM Gateway；Function Calling 查行程；FAQ RAG                        |
-| M5 Demo 彩排   | 部署；完整跑三次；準備 AI 出錯或斷線的備案                           |
-| M6 業主 Demo   | 確認或修改暫定假設                                                   |
+> 2026-11-20 重排（取代原本順序）：
 
-做完 M1–M3 就有不靠 AI 也能展示的版本。
+| 里程碑               | 完成條件                                                                    |
+| -------------------- | --------------------------------------------------------------------------- |
+| M1 基礎建設          | monorepo、Docker Compose、CI；LINE 測試頻道串接、歡迎訊息與回音（已完成）   |
+| M2 資料層與範例資料  | packages/core（Drizzle）唯讀查詢；seed 直寫 Postgres：6–10 團行程、FAQ 範例 |
+| M3 AI 問答           | Claude（Haiku）Function Calling 查行程、FAQ；對話記憶；測試題庫 `pnpm eval` |
+| M4 LINE 旅客端與網頁 | Rich Menu、Quick Reply 篩選、卡片、apps/cms 詳細頁、詢問單、轉真人          |
+| M5 後台與彩排        | Payload 裝進 apps/cms；部署 VPS；完整跑三次                                 |
+| M6 業主 Demo         | 確認或修改暫定假設                                                          |
+
+LIFF 篩選改用 Quick Reply；地端 Ollama 延後。
 
 ## 11. CI/CD 規劃
 
