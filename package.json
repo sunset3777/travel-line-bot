@@ -16,6 +16,8 @@
     "format": "prettier --write .",
     "db:up": "docker compose -f docker/docker-compose.dev.yml up -d",
     "db:down": "docker compose -f docker/docker-compose.dev.yml down",
+    "db:migrate": "pnpm --filter @travel/core db:migrate",
+    "db:seed": "pnpm --filter @travel/core db:seed",
     "lint:fix": "eslint . --fix",
     "format:check": "prettier --check .",
     "prepare": "husky"
