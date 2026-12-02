@@ -9,11 +9,13 @@
 ```bash
 pnpm install
 pnpm db:up          # 啟動 Postgres（pgvector）與 Redis
+pnpm db:migrate     # 套用資料庫 migration（packages/core/drizzle）
+pnpm db:seed        # 寫入範例行程與 FAQ（會清空行程相關資料表）
 pnpm dev            # 開發模式
 pnpm lint           # ESLint
 pnpm format:check   # Prettier（pnpm format 自動修正）
 pnpm typecheck
-pnpm test           # Vitest
+pnpm test           # Vitest（整合測試需要 .env 的 TEST_DATABASE_URL）
 pnpm build
 ```
 
@@ -22,8 +24,14 @@ pnpm build
 ## 結構
 
 - `apps/bot`：Express Webhook（`src/server.ts`）。之後加 `src/worker.ts`（BullMQ Worker）
-- `apps/cms`：Payload + Next.js（尚未建立，M2）
-- `packages/*`：shared、core（資料存取層）、llm（LLM Gateway）、line（Flex 卡片）— 依需要建立
+- `packages/core`：資料存取層（Drizzle schema、migration、唯讀查詢 `createCatalog`、seed）。規格 `docs/specs/core-data.md`；改資料表後跑 `pnpm --filter @travel/core db:generate` 產生 migration
+- `apps/cms`：一般 Next.js 行程詳細頁＋LIFF 詢問單（M4），M5 再裝 Payload
+- `packages/*`：shared、llm（LLM Gateway）、line（Flex 卡片）— 依需要建立
+
+## 決策流程
+
+- **每個新階段（新里程碑）開始時，寫規格之前先跑 `llm-council` skill 的 grill me 模式**：三位委員（Claude、Codex、Claude 反方）出題、匿名互評，再由主席在對話裡一次問一題；問完寫 summary 才開始寫規格
+- 重要且之後難改的設計決策（資料表、套件選型、架構分工）用 `llm-council` 的決策模式；紀錄放 `docs/decisions/council/`
 
 ## 規則
 
