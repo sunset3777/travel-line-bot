@@ -1,0 +1,187 @@
+import type Anthropic from '@anthropic-ai/sdk'
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
+import type { Faq } from '@travel/core'
+import {
+  assistantReplySchema,
+  checkAssistantReply,
+  type ReplyCheckFailure,
+  type ReplyIntent,
+} from './assistantReply.js'
+import { renderReply, type RecentTour } from './renderReply.js'
+import { FALLBACK_TEXT } from './replyTexts.js'
+import { buildSystemPrompt } from './systemPrompt.js'
+import { toolDefinitions, type ToolSession } from './tools.js'
+
+// 工具迴圈：呼叫 Claude → 它要工具就執行、把結果送回去 → 直到它給出最後回覆（或超過輪數）
+// 最後回覆再經過 checkAssistantReply（格式、ID）和 renderReply（程式組字），才變成要送給旅客的文字
+
+// Haiku 5.5 預設會先思考（adaptive thinking），思考也算在 max_tokens 裡，所以留寬一點
+const MAX_OUTPUT_TOKENS = 4096
+// 結構化輸出：要求 Claude 最後一定回 assistantReplySchema 形狀的 JSON
+const REPLY_FORMAT = zodOutputFormat(assistantReplySchema)
+
+// 工具迴圈只讀這三個欄位。用 Pick 縮小型別，測試的假回應只要填這些
+export type ModelResponse = Pick<Anthropic.Message, 'content' | 'stop_reason'> & {
+  usage: Pick<Anthropic.Usage, 'input_tokens' | 'output_tokens' | 'cache_read_input_tokens'>
+}
+
+// 呼叫 Claude 的函式從外面傳進來（依賴注入）：
+// 正式環境傳 (params, options) => client.messages.create(params, options)；測試傳假的，不花額度
+export type CreateMessage = (
+  params: Anthropic.MessageCreateParamsNonStreaming,
+  options?: { signal?: AbortSignal },
+) => Promise<ModelResponse>
+
+export type TokenUsage = { inputTokens: number; outputTokens: number; cacheReadTokens: number }
+
+export type AnswerInput = {
+  createMessage: CreateMessage
+  model: string
+  maxToolRounds: number
+  // 逾時用：Worker 到截止時間就 abort，Claude 呼叫會被取消並丟出錯誤
+  signal?: AbortSignal
+  session: ToolSession
+  // 旅客這則訊息（已遮罩個資）
+  userText: string
+  // 對話記憶（PR ④ 組），放在這則訊息前面
+  history: Anthropic.MessageParam[]
+  faqs: Faq[]
+  recentTours: RecentTour[]
+  today: string
+  isBusinessHours: boolean
+}
+
+export type AnswerFailure = ReplyCheckFailure | 'too_many_tool_rounds' | 'model_stopped'
+
+export type Answer = {
+  // 要送給旅客的文字
+  text: string
+  // 通過檢查的意圖；失敗時是 null
+  intent: ReplyIntent | null
+  // 沒通過的原因（記 log 用）；成功時沒有這個欄位
+  failure?: AnswerFailure
+  messageDropped: boolean
+  handoffRequested: boolean
+  usage: TokenUsage
+}
+
+type LoopResult =
+  | { ok: true; rawReply: unknown; usage: TokenUsage }
+  | { ok: false; failure: 'too_many_tool_rounds' | 'model_stopped'; usage: TokenUsage }
+
+// Claude API 本身出錯（網路、逾時、額度）會直接丟出，由 Worker 回「系統忙碌中」
+// AI 的行為不如預期（工具用太多輪、格式錯、編 ID）則回「建議由專人確認」
+export async function answerMessage(input: AnswerInput): Promise<Answer> {
+  const { session } = input
+  const loop = await runToolLoop(input)
+  const common = { handoffRequested: session.isHandoffRequested(), usage: loop.usage }
+
+  if (!loop.ok) return fallback(loop.failure, common)
+
+  const { tours, details } = session.toolResults
+  const checked = checkAssistantReply(loop.rawReply, {
+    toolTourIds: new Set([...tours, ...details].map((tour) => tour.id)),
+    faqIds: new Set(input.faqs.map((faq) => faq.id)),
+  })
+  if (!checked.ok) return fallback(checked.failure, common)
+
+  const rendered = renderReply({
+    reply: checked.reply,
+    toolResults: session.toolResults,
+    faqs: input.faqs,
+    recentTours: input.recentTours,
+    isBusinessHours: input.isBusinessHours,
+  })
+  return {
+    ...common,
+    text: rendered.text,
+    intent: checked.reply.intent,
+    messageDropped: rendered.messageDropped,
+  }
+}
+
+function fallback(
+  failure: AnswerFailure,
+  common: Pick<Answer, 'handoffRequested' | 'usage'>,
+): Answer {
+  return { ...common, text: FALLBACK_TEXT, intent: null, failure, messageDropped: false }
+}
+
+async function runToolLoop(input: AnswerInput): Promise<LoopResult> {
+  const { createMessage, session, maxToolRounds } = input
+  const system = buildSystemPrompt(input)
+  const messages: Anthropic.MessageParam[] = [
+    ...input.history,
+    { role: 'user', content: input.userText },
+  ]
+  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }
+
+  // 最多執行 maxToolRounds 輪工具，所以最多呼叫 Claude maxToolRounds + 1 次
+  for (let toolRound = 0; toolRound <= maxToolRounds; toolRound++) {
+    const response = await createMessage(
+      {
+        model: input.model,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        system,
+        tools: toolDefinitions,
+        // 傳複本：之後 push 不會改到已經送出的這次請求
+        messages: [...messages],
+        output_config: { format: REPLY_FORMAT },
+      },
+      { signal: input.signal },
+    )
+    usage.inputTokens += response.usage.input_tokens
+    usage.outputTokens += response.usage.output_tokens
+    usage.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0
+
+    if (response.stop_reason === 'tool_use') {
+      if (toolRound === maxToolRounds) return { ok: false, failure: 'too_many_tool_rounds', usage }
+      // 整個 content 原樣放回去（含思考區塊），Claude 才接得上自己剛剛的請求
+      messages.push({ role: 'assistant', content: response.content })
+      messages.push({ role: 'user', content: await runRequestedTools(response, session) })
+      continue
+    }
+
+    // refusal（安全拒答）、max_tokens（被截斷）等：沒有完整回覆
+    if (response.stop_reason !== 'end_turn') return { ok: false, failure: 'model_stopped', usage }
+
+    const replyText = response.content
+      .filter((block): block is Anthropic.TextBlock => block.type === 'text')
+      .map((block) => block.text)
+      .join('')
+    return { ok: true, rawReply: parseJson(replyText), usage }
+  }
+
+  // 迴圈一定會在上面 return；這行讓 TypeScript 知道函式不會沒有回傳值
+  return { ok: false, failure: 'too_many_tool_rounds', usage }
+}
+
+// 一次回應可能要好幾個工具；每個都執行，結果用 tool_use_id 對回去
+async function runRequestedTools(
+  response: ModelResponse,
+  session: ToolSession,
+): Promise<Anthropic.ToolResultBlockParam[]> {
+  const toolUses = response.content.filter(
+    (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
+  )
+  const results: Anthropic.ToolResultBlockParam[] = []
+  for (const toolUse of toolUses) {
+    const outcome = await session.runTool(toolUse.name, toolUse.input)
+    results.push({
+      type: 'tool_result',
+      tool_use_id: toolUse.id,
+      content: outcome.content,
+      is_error: outcome.isError,
+    })
+  }
+  return results
+}
+
+// 不是 JSON 就回 undefined，交給 checkAssistantReply 判成 invalid_format
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
