@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import {
+  collectKnownNumbers,
+  extractNumbers,
+  messageMentionsToolPrice,
+  messageNumbersAreKnown,
+  parseChineseNumber,
+} from './numberCheck.js'
+import { makeTourDetail, makeTourSummary } from './test/fixtures.js'
+
+describe('parseChineseNumber', () => {
+  it.each([
+    ['五', 5],
+    ['十', 10],
+    ['十二', 12],
+    ['二十', 20],
+    ['三千五百', 3500],
+    ['十萬', 100000],
+    ['兩萬', 20000],
+  ])('%s → %i', (text, expected) => {
+    expect(parseChineseNumber(text)).toBe(expected)
+  })
+})
+
+describe('extractNumbers', () => {
+  it('阿拉伯數字，去掉千分位逗號', () => {
+    expect(extractNumbers('NT$ 159,900 起，剩 6 位')).toEqual([159900, 6])
+  })
+
+  it('全形數字也算', () => {
+    expect(extractNumbers('剩６位')).toEqual([6])
+  })
+
+  it('國字數字有十百千萬，或後面接單位，才算數字', () => {
+    expect(extractNumbers('只要十萬')).toEqual([100000])
+    expect(extractNumbers('五天四夜')).toEqual([5, 4])
+  })
+
+  it('「一般」「一些」不算數字', () => {
+    expect(extractNumbers('一般來說需要一些準備')).toEqual([])
+  })
+})
+
+describe('messageNumbersAreKnown', () => {
+  const knownNumbers = collectKnownNumbers({
+    tours: [makeTourSummary({ id: 't1' })],
+    details: [],
+  })
+
+  it('數字都來自工具結果 → true', () => {
+    expect(messageNumbersAreKnown('1 月有 1 團 10 天的北歐行程', knownNumbers)).toBe(true)
+  })
+
+  it('AI 自己寫了價格 → false', () => {
+    expect(messageNumbersAreKnown('只要 99,000 喔', knownNumbers)).toBe(false)
+  })
+
+  it('國字價格也抓得到 → false', () => {
+    expect(messageNumbersAreKnown('只要九萬', knownNumbers)).toBe(false)
+  })
+
+  it('沒有數字 → true', () => {
+    expect(messageNumbersAreKnown('幫你找到北歐行程', knownNumbers)).toBe(true)
+  })
+})
+
+describe('collectKnownNumbers', () => {
+  it('行程細節的梯次價格、名額、回程日期都算', () => {
+    const knownNumbers = collectKnownNumbers({ tours: [], details: [makeTourDetail({ id: 't1' })] })
+    for (const value of [159900, 6, 20, 2027, 1, 18, 27, 10]) {
+      expect(knownNumbers.has(value)).toBe(true)
+    }
+  })
+
+  it('行程名稱裡的數字也算', () => {
+    const knownNumbers = collectKnownNumbers({
+      tours: [makeTourSummary({ id: 't1', name: '北海道5日' })],
+      details: [],
+    })
+    expect(knownNumbers.has(5)).toBe(true)
+  })
+})
+
+describe('messageMentionsToolPrice', () => {
+  const toolResults = { tours: [makeTourSummary({ id: 't1' })], details: [] }
+
+  it('提到這輪查到的價格 → true', () => {
+    expect(messageMentionsToolPrice('芬蘭物價高，團費 159,900 很合理', toolResults)).toBe(true)
+  })
+
+  it('沒提到 → false', () => {
+    expect(messageMentionsToolPrice('芬蘭 1 月很冷，記得帶羽絨衣', toolResults)).toBe(false)
+  })
+})

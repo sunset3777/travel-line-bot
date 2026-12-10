@@ -1,0 +1,71 @@
+import { z } from 'zod'
+
+// message 字數上限：一般旅遊常識可以寫長一點，其他意圖都要短
+const GENERAL_TRAVEL_MESSAGE_MAX_LENGTH = 200
+const MESSAGE_MAX_LENGTH = 100
+
+// AI 最後回覆要填的「表」。價格、日期、名額沒有欄位：AI 只回意圖、說明文字、行程編號
+export const assistantReplySchema = z.object({
+  intent: z.enum([
+    'search_tours', // 介紹行程
+    'tour_detail', // 單一行程細節
+    'faq', // FAQ
+    'handoff', // 已呼叫 request_human
+    'clarify', // 指代不明，請旅客選
+    'general_travel', // 一般旅遊常識
+    'off_topic', // 與旅行社無關
+  ]),
+  message: z.string().max(GENERAL_TRAVEL_MESSAGE_MAX_LENGTH),
+  tourIds: z.array(z.string()).max(5),
+  faqId: z.string().optional(),
+})
+
+export type AssistantReply = z.infer<typeof assistantReplySchema>
+export type ReplyIntent = AssistantReply['intent']
+
+export type ReplyCheckContext = {
+  // 這一輪工具查到的行程 ID（search_tours、get_tour_detail 的結果）
+  toolTourIds: ReadonlySet<string>
+  // System Prompt 裡給 AI 的 FAQ 編號
+  faqIds: ReadonlySet<string>
+}
+
+export type ReplyCheckFailure =
+  | 'invalid_format'
+  | 'message_too_long'
+  | 'unknown_tour_id'
+  | 'missing_tour_id'
+  | 'missing_faq_id'
+  | 'unknown_faq_id'
+
+export type ReplyCheckResult =
+  { ok: true; reply: AssistantReply } | { ok: false; failure: ReplyCheckFailure }
+
+// zod 管「格式」，這裡再管「內容」：ID 是不是這一輪真的查到的、字數、必填欄位
+export function checkAssistantReply(
+  rawReply: unknown,
+  context: ReplyCheckContext,
+): ReplyCheckResult {
+  const parsed = assistantReplySchema.safeParse(rawReply)
+  if (!parsed.success) return { ok: false, failure: 'invalid_format' }
+  const reply = parsed.data
+
+  if (reply.intent !== 'general_travel' && reply.message.length > MESSAGE_MAX_LENGTH) {
+    return { ok: false, failure: 'message_too_long' }
+  }
+
+  if (reply.tourIds.some((tourId) => !context.toolTourIds.has(tourId))) {
+    return { ok: false, failure: 'unknown_tour_id' }
+  }
+
+  if (reply.intent === 'tour_detail' && reply.tourIds.length === 0) {
+    return { ok: false, failure: 'missing_tour_id' }
+  }
+
+  if (reply.intent === 'faq') {
+    if (!reply.faqId) return { ok: false, failure: 'missing_faq_id' }
+    if (!context.faqIds.has(reply.faqId)) return { ok: false, failure: 'unknown_faq_id' }
+  }
+
+  return { ok: true, reply }
+}
