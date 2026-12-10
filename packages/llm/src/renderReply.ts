@@ -1,0 +1,166 @@
+import type { Faq, TourDetail, TourSummary } from '@travel/core'
+import type { AssistantReply } from './assistantReply.js'
+import { formatDate, formatPrice, formatYearMonth } from './format.js'
+import {
+  collectKnownNumbers,
+  messageMentionsToolPrice,
+  messageNumbersAreKnown,
+  type ToolResults,
+} from './numberCheck.js'
+import {
+  CLARIFY_PROMPT,
+  CLARIFY_WITHOUT_RECENT_TOURS,
+  DISCLAIMER_GENERAL,
+  DISCLAIMER_PRICE,
+  FALLBACK_TEXT,
+  HANDOFF_AFTER_HOURS,
+  HANDOFF_IN_BUSINESS_HOURS,
+  NO_TOURS_FOUND,
+  OFF_TOPIC_TEXT,
+  SAMPLE_CONTENT_LABEL,
+  SAMPLE_DATA_LABEL,
+} from './replyTexts.js'
+
+const MAX_DEPARTURES_SHOWN = 5
+const MAX_RECENT_TOURS_SHOWN = 5
+
+export type RecentTour = { id: string; name: string }
+
+export type RenderInput = {
+  // 已經通過 checkAssistantReply 的 AI 回覆
+  reply: AssistantReply
+  // 這一輪工具查到的資料：價格、日期、名額只從這裡拿
+  toolResults: ToolResults
+  faqs: Faq[]
+  recentTours: RecentTour[]
+  isBusinessHours: boolean
+}
+
+export type RenderedReply = {
+  text: string
+  // AI 的 message 沒通過數字檢查被丟掉（記 log 用）
+  messageDropped: boolean
+}
+
+// 純函式：只看參數、只回傳文字。不查資料庫、不讀現在時間，所以測試只要比對字串
+export function renderReply(input: RenderInput): RenderedReply {
+  const { reply } = input
+
+  switch (reply.intent) {
+    case 'search_tours':
+      return renderTourList(input)
+    case 'tour_detail':
+      return renderTourDetail(input)
+    case 'faq':
+      return { text: renderFaq(reply.faqId, input.faqs), messageDropped: false }
+    case 'handoff':
+      return {
+        text: input.isBusinessHours ? HANDOFF_IN_BUSINESS_HOURS : HANDOFF_AFTER_HOURS,
+        messageDropped: false,
+      }
+    case 'clarify':
+      return { text: renderClarify(input.recentTours), messageDropped: false }
+    case 'general_travel':
+      return renderGeneralTravel(input)
+    case 'off_topic':
+      return { text: OFF_TOPIC_TEXT, messageDropped: false }
+    default: {
+      // 新增 intent 卻忘了寫 case 時，TypeScript 會在這裡報錯
+      const unhandledIntent: never = reply.intent
+      throw new Error(`沒有處理的 intent：${String(unhandledIntent)}`)
+    }
+  }
+}
+
+// AI 的 message 數字都查得到才保留；不然整段丟掉，只送程式組的內容
+function checkedMessage(input: RenderInput): { message: string; messageDropped: boolean } {
+  const message = input.reply.message.trim()
+  const knownNumbers = collectKnownNumbers(input.toolResults)
+  if (messageNumbersAreKnown(message, knownNumbers)) return { message, messageDropped: false }
+  return { message: '', messageDropped: true }
+}
+
+function joinParagraphs(paragraphs: string[]): string {
+  return paragraphs.filter((paragraph) => paragraph.length > 0).join('\n\n')
+}
+
+function pickInReplyOrder<T extends { id: string }>(tourIds: string[], items: T[]): T[] {
+  return tourIds.flatMap((tourId) => items.filter((item) => item.id === tourId))
+}
+
+function tourTitle(tour: { name: string; days: number; isSample: boolean }): string {
+  const sampleLabel = tour.isSample ? SAMPLE_DATA_LABEL : ''
+  return `${tour.name}（${tour.days} 天）${sampleLabel}`
+}
+
+function renderTourBlock(tour: TourSummary): string {
+  const { departDate, seatsLeft } = tour.nextDeparture
+  return [
+    tourTitle(tour),
+    `${formatYearMonth(departDate)}出發｜${formatPrice(tour.priceFrom)} 起`,
+    `最近一梯 ${formatDate(departDate)}，剩 ${seatsLeft} 位`,
+  ].join('\n')
+}
+
+function renderTourList(input: RenderInput): RenderedReply {
+  const { message, messageDropped } = checkedMessage(input)
+  const tours = pickInReplyOrder(input.reply.tourIds, input.toolResults.tours)
+
+  if (tours.length === 0) {
+    return { text: message || NO_TOURS_FOUND, messageDropped }
+  }
+
+  const text = joinParagraphs([message, ...tours.map(renderTourBlock), DISCLAIMER_PRICE])
+  return { text, messageDropped }
+}
+
+function renderDetailBlock(detail: TourDetail): string {
+  const departureLines = detail.departures
+    .slice(0, MAX_DEPARTURES_SHOWN)
+    .map(
+      (departure) =>
+        `・${formatDate(departure.departDate)} 出發｜${formatPrice(departure.price)}｜剩 ${departure.seatsLeft} 位`,
+    )
+
+  const lines = [tourTitle(detail)]
+  if (departureLines.length > 0) {
+    lines.push('可報名梯次：', ...departureLines)
+  } else {
+    lines.push('目前沒有可報名的梯次。')
+  }
+  if (detail.officialUrl) lines.push(`官網：${detail.officialUrl}`)
+  return lines.join('\n')
+}
+
+function renderTourDetail(input: RenderInput): RenderedReply {
+  const { message, messageDropped } = checkedMessage(input)
+  const [detail] = pickInReplyOrder(input.reply.tourIds, input.toolResults.details)
+
+  if (!detail) return { text: FALLBACK_TEXT, messageDropped }
+
+  const text = joinParagraphs([message, renderDetailBlock(detail), DISCLAIMER_PRICE])
+  return { text, messageDropped }
+}
+
+function renderFaq(faqId: string | undefined, faqs: Faq[]): string {
+  const faq = faqs.find((candidate) => candidate.id === faqId)
+  if (!faq) return FALLBACK_TEXT
+  const sampleLabel = faq.isSample ? `\n\n${SAMPLE_CONTENT_LABEL}` : ''
+  return `${faq.answer}${sampleLabel}`
+}
+
+function renderClarify(recentTours: RecentTour[]): string {
+  if (recentTours.length === 0) return CLARIFY_WITHOUT_RECENT_TOURS
+  const options = recentTours
+    .slice(0, MAX_RECENT_TOURS_SHOWN)
+    .map((tour, index) => `${index + 1}. ${tour.name}`)
+  return [CLARIFY_PROMPT, ...options].join('\n')
+}
+
+function renderGeneralTravel(input: RenderInput): RenderedReply {
+  const message = input.reply.message.trim()
+  if (message.length === 0 || messageMentionsToolPrice(message, input.toolResults)) {
+    return { text: FALLBACK_TEXT, messageDropped: message.length > 0 }
+  }
+  return { text: joinParagraphs([message, DISCLAIMER_GENERAL]), messageDropped: false }
+}
