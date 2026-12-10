@@ -1,4 +1,5 @@
 import type { Faq, TourDetail, TourSummary } from '@travel/core'
+import type { ModelResponse } from '../assistantTurn.js'
 
 // 測試用假資料。只寫測試在意的欄位，其他給固定值
 
@@ -63,4 +64,33 @@ export function makeFaq(overrides: Partial<Faq> & { id: string }): Faq {
     isSample: false,
     ...overrides,
   }
+}
+
+// 假的 Claude 回應：只填工具迴圈會讀的欄位（content、stop_reason、usage）
+type FakeBlock =
+  { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown }
+
+export function makeModelResponse(
+  blocks: FakeBlock[],
+  stopReason: ModelResponse['stop_reason'],
+): ModelResponse {
+  return {
+    content: blocks.map((block) =>
+      block.type === 'text'
+        ? { ...block, citations: null }
+        : { ...block, caller: { type: 'direct' } },
+    ),
+    stop_reason: stopReason,
+    usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 80 },
+  }
+}
+
+// AI 呼叫一個工具
+export function toolCall(id: string, name: string, input: unknown): ModelResponse {
+  return makeModelResponse([{ type: 'tool_use', id, name, input }], 'tool_use')
+}
+
+// AI 的最後回覆（structured output：text block 裡是 JSON）
+export function finalReply(reply: unknown): ModelResponse {
+  return makeModelResponse([{ type: 'text', text: JSON.stringify(reply) }], 'end_turn')
 }

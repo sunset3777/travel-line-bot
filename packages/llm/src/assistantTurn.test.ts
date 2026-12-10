@@ -1,0 +1,228 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  answerMessage,
+  type AnswerInput,
+  type CreateMessage,
+  type ModelResponse,
+} from './assistantTurn.js'
+import { FALLBACK_TEXT, HANDOFF_IN_BUSINESS_HOURS } from './replyTexts.js'
+import { createToolSession } from './tools.js'
+import {
+  finalReply,
+  makeFaq,
+  makeModelResponse,
+  makeTourSummary,
+  toolCall,
+} from './test/fixtures.js'
+
+const faqs = [makeFaq({ id: 'faq-1' })]
+
+// 依序回傳準備好的回應，模擬 Claude（不花額度、結果固定）
+function fakeClaude(...responses: ModelResponse[]) {
+  const createMessage = vi.fn<CreateMessage>()
+  for (const response of responses) createMessage.mockResolvedValueOnce(response)
+  return createMessage
+}
+
+function setup(createMessage: CreateMessage) {
+  const requestHuman = vi.fn(async () => {})
+  const session = createToolSession({
+    catalog: {
+      searchTours: async () => [makeTourSummary({ id: 't1', name: '北歐極光' })],
+      getTourDetail: async () => null,
+    },
+    today: '2026-12-10',
+    recordSearch: async () => {},
+    requestHuman,
+  })
+  const input: AnswerInput = {
+    createMessage,
+    model: 'claude-haiku-5-5',
+    maxToolRounds: 3,
+    session,
+    userText: '1 月有什麼歐洲團？',
+    history: [],
+    faqs,
+    recentTours: [],
+    today: '2026-12-10',
+    isBusinessHours: true,
+  }
+  return { input, requestHuman }
+}
+
+describe('answerMessage', () => {
+  it('工具 → 最後回覆：價格由程式組字，不是 AI 寫的', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', { area: '歐洲', month: 1 }),
+      finalReply({ intent: 'search_tours', message: '幫您找到 1 團：', tourIds: ['t1'] }),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer.intent).toBe('search_tours')
+    expect(answer.text).toContain('幫您找到 1 團：')
+    expect(answer.text).toContain('NT$ 159,900')
+    expect(answer.failure).toBeUndefined()
+    expect(createMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('第二次呼叫 Claude 時帶上 AI 的工具請求和工具結果', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', { month: 1 }),
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['t1'] }),
+    )
+    const { input } = setup(createMessage)
+
+    await answerMessage(input)
+
+    const secondRequest = createMessage.mock.calls[1]?.[0]
+    const messages = secondRequest?.messages ?? []
+    expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user'])
+    expect(messages[2]?.content).toEqual([
+      expect.objectContaining({ type: 'tool_result', tool_use_id: 'call-1', is_error: false }),
+    ])
+  })
+
+  it('每次呼叫都帶工具定義、System Prompt、結構化輸出格式、AbortSignal', async () => {
+    const createMessage = fakeClaude(finalReply({ intent: 'off_topic', message: '', tourIds: [] }))
+    const { input } = setup(createMessage)
+    const controller = new AbortController()
+
+    await answerMessage({ ...input, signal: controller.signal })
+
+    const [params, options] = createMessage.mock.calls[0] ?? []
+    expect(params?.model).toBe('claude-haiku-5-5')
+    expect(params?.tools?.map((tool) => ('name' in tool ? tool.name : ''))).toContain(
+      'search_tours',
+    )
+    expect(params?.system).toHaveLength(2)
+    expect(params?.output_config?.format?.type).toBe('json_schema')
+    expect(options?.signal).toBe(controller.signal)
+  })
+
+  it('對話記憶放在這則訊息前面', async () => {
+    const createMessage = fakeClaude(finalReply({ intent: 'off_topic', message: '', tourIds: [] }))
+    const { input } = setup(createMessage)
+
+    await answerMessage({
+      ...input,
+      history: [
+        { role: 'user', content: '你好' },
+        { role: 'assistant', content: '您好！' },
+      ],
+    })
+
+    const messages = createMessage.mock.calls[0]?.[0].messages ?? []
+    expect(messages.map((message) => message.content)).toEqual([
+      '你好',
+      '您好！',
+      '1 月有什麼歐洲團？',
+    ])
+  })
+
+  it('查 1 月沒結果，AI 說「1 月沒有」不會被數字檢查丟掉', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', { month: 1 }),
+      finalReply({ intent: 'search_tours', message: '2027 年 1 月沒有歐洲團', tourIds: [] }),
+    )
+    const { input } = setup(createMessage)
+    const emptySession = createToolSession({
+      catalog: { searchTours: async () => [], getTourDetail: async () => null },
+      today: '2026-12-10',
+      recordSearch: async () => {},
+      requestHuman: async () => {},
+    })
+
+    const answer = await answerMessage({ ...input, session: emptySession })
+
+    expect(answer.text).toBe('2027 年 1 月沒有歐洲團')
+    expect(answer.messageDropped).toBe(false)
+  })
+
+  it('呼叫 request_human → handoffRequested 為 true', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'request_human', { reason: '詢問取消費用' }),
+      finalReply({ intent: 'handoff', message: '', tourIds: [] }),
+    )
+    const { input, requestHuman } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(requestHuman).toHaveBeenCalledOnce()
+    expect(answer.handoffRequested).toBe(true)
+    expect(answer.text).toBe(HANDOFF_IN_BUSINESS_HOURS)
+  })
+
+  it('工具超過上限輪數還在要工具 → 改回專人確認文字，不再呼叫 Claude', async () => {
+    const createMessage = fakeClaude(
+      toolCall('c1', 'search_tours', {}),
+      toolCall('c2', 'search_tours', {}),
+      toolCall('c3', 'search_tours', {}),
+      toolCall('c4', 'search_tours', {}),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer).toMatchObject({
+      text: FALLBACK_TEXT,
+      intent: null,
+      failure: 'too_many_tool_rounds',
+    })
+    expect(createMessage).toHaveBeenCalledTimes(4)
+  })
+
+  it.each([
+    ['refusal', 'model_stopped'],
+    ['max_tokens', 'model_stopped'],
+  ] as const)('stop_reason 是 %s → 專人確認文字', async (stopReason, failure) => {
+    const createMessage = fakeClaude(makeModelResponse([{ type: 'text', text: '{' }], stopReason))
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer).toMatchObject({ text: FALLBACK_TEXT, failure })
+  })
+
+  it('最後回覆不是 JSON → invalid_format', async () => {
+    const createMessage = fakeClaude(
+      makeModelResponse([{ type: 'text', text: '你好' }], 'end_turn'),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer).toMatchObject({ text: FALLBACK_TEXT, failure: 'invalid_format' })
+  })
+
+  it('AI 回了工具結果裡沒有的行程 ID → unknown_tour_id', async () => {
+    const createMessage = fakeClaude(
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['made-up-id'] }),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer).toMatchObject({ text: FALLBACK_TEXT, failure: 'unknown_tour_id' })
+  })
+
+  it('Claude API 出錯（例如逾時被取消）→ 直接丟出，由 Worker 回「系統忙碌」', async () => {
+    const createMessage = vi.fn<CreateMessage>().mockRejectedValue(new Error('aborted'))
+    const { input } = setup(createMessage)
+
+    await expect(answerMessage(input)).rejects.toThrow('aborted')
+  })
+
+  it('累加每一輪的 token 用量（成本追蹤）', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', {}),
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['t1'] }),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer.usage).toEqual({ inputTokens: 200, outputTokens: 40, cacheReadTokens: 160 })
+  })
+})
