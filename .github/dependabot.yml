@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # 不自動開大版本升級的 PR（大版本可能有不相容改動，需要時再手動升）
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
     groups:
       minor-and-patch:
         update-types:
