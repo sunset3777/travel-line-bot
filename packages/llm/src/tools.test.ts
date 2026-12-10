@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { TourFilterInput } from '@travel/core'
+import { createToolSession, toolDefinitions, type ToolDependencies } from './tools.js'
+import { makeTourDetail, makeTourSummary } from './test/fixtures.js'
+
+const TOUR_ID = '11111111-1111-4111-8111-111111111111'
+
+// 假的 catalog：依 month 回不同結果，記錄被怎麼呼叫
+function setup(toursByMonth: Record<string, string[]> = {}) {
+  const searchTours = vi.fn(async (filter: TourFilterInput) => {
+    const ids = filter.month ? (toursByMonth[filter.month] ?? []) : ['t-any']
+    return ids.map((id) => makeTourSummary({ id }))
+  })
+  const getTourDetail = vi.fn(async (id: string) =>
+    id === TOUR_ID ? makeTourDetail({ id: TOUR_ID }) : null,
+  )
+  const recordSearch = vi.fn(async () => {})
+  const requestHuman = vi.fn(async () => {})
+  const dependencies: ToolDependencies = {
+    catalog: { searchTours, getTourDetail },
+    today: '2026-12-10',
+    recordSearch,
+    requestHuman,
+  }
+  return {
+    session: createToolSession(dependencies),
+    searchTours,
+    getTourDetail,
+    recordSearch,
+    requestHuman,
+  }
+}
+
+describe('toolDefinitions', () => {
+  it('三個工具，參數 schema 都是 object 且不接受多的欄位', () => {
+    expect(toolDefinitions.map((tool) => tool.name)).toEqual([
+      'search_tours',
+      'get_tour_detail',
+      'request_human',
+    ])
+    for (const tool of toolDefinitions) {
+      expect(tool.input_schema.type).toBe('object')
+      expect(tool.input_schema.additionalProperties).toBe(false)
+    }
+  })
+
+  it('search_tours 的 month 是 1～12 的整數（不讓 AI 傳年份）', () => {
+    const searchTool = toolDefinitions[0]
+    const properties = searchTool?.input_schema.properties as Record<string, unknown>
+    expect(properties.month).toMatchObject({ type: 'integer', minimum: 1, maximum: 12 })
+  })
+})
+
+describe('search_tours', () => {
+  it('有月份：今年、明年各查一次，只回有結果的那組並標年月', async () => {
+    const { session, searchTours } = setup({ '2027-03': ['t-mar'] })
+
+    const outcome = await session.runTool('search_tours', { area: '歐洲', month: 3 })
+
+    // 3 月今年已過 → 只查明年
+    expect(searchTours).toHaveBeenCalledTimes(1)
+    expect(searchTours).toHaveBeenCalledWith({ area: '歐洲', month: '2027-03' })
+    expect(outcome.isError).toBe(false)
+    const body = JSON.parse(outcome.content)
+    expect(body.groups).toHaveLength(1)
+    expect(body.groups[0].yearMonth).toBe('2027-03')
+    expect(body.groups[0].tours[0].id).toBe('t-mar')
+  })
+
+  it('今年、明年都有結果 → 兩組都回', async () => {
+    const { session, searchTours } = setup({ '2026-12': ['t-a'], '2027-12': ['t-b'] })
+
+    const outcome = await session.runTool('search_tours', { month: 12 })
+
+    expect(searchTours).toHaveBeenCalledTimes(2)
+    const body = JSON.parse(outcome.content)
+    expect(body.groups.map((group: { yearMonth: string }) => group.yearMonth)).toEqual([
+      '2026-12',
+      '2027-12',
+    ])
+  })
+
+  it('都沒有結果 → groups 是空的，但查過的年月要記下來（數字檢查用）', async () => {
+    const { session } = setup()
+
+    const outcome = await session.runTool('search_tours', { month: 1 })
+
+    expect(JSON.parse(outcome.content).groups).toEqual([])
+    expect(session.toolResults.searchedYearMonths).toEqual(['2027-01'])
+  })
+
+  it('沒有月份 → 查一次，yearMonth 是 null', async () => {
+    const { session, searchTours } = setup()
+
+    const outcome = await session.runTool('search_tours', { country: '日本' })
+
+    expect(searchTours).toHaveBeenCalledWith({ country: '日本' })
+    expect(JSON.parse(outcome.content).groups[0].yearMonth).toBeNull()
+  })
+
+  it('查到的行程累積到 toolResults（同一團不重複）', async () => {
+    const { session } = setup()
+
+    await session.runTool('search_tours', { country: '日本' })
+    await session.runTool('search_tours', { area: '亞洲' })
+
+    expect(session.toolResults.tours.map((tour) => tour.id)).toEqual(['t-any'])
+  })
+
+  it('驗證通過就寫搜尋紀錄，存的是 AI 傳的參數（月份是數字）', async () => {
+    const { session, recordSearch } = setup()
+
+    await session.runTool('search_tours', { area: '歐洲', month: 3 })
+
+    expect(recordSearch).toHaveBeenCalledWith({ area: '歐洲', month: 3 })
+  })
+
+  it.each([
+    ['月份超出範圍', { month: 13 }],
+    ['AI 自己帶年份', { month: '2027-03' }],
+    ['多了不認識的欄位', { area: '歐洲', year: 2027 }],
+    ['價格是負數', { maxPrice: -1 }],
+  ])('參數錯誤（%s）→ 回錯誤給 AI，不查資料、不寫紀錄、不丟例外', async (_label, input) => {
+    const { session, searchTours, recordSearch } = setup()
+
+    const outcome = await session.runTool('search_tours', input)
+
+    expect(outcome.isError).toBe(true)
+    expect(outcome.content).toContain('參數錯誤')
+    expect(searchTours).not.toHaveBeenCalled()
+    expect(recordSearch).not.toHaveBeenCalled()
+  })
+})
+
+describe('get_tour_detail', () => {
+  it('找到 → 回細節，並累積到 toolResults.details', async () => {
+    const { session } = setup()
+
+    const outcome = await session.runTool('get_tour_detail', { tourId: TOUR_ID })
+
+    expect(outcome.isError).toBe(false)
+    expect(JSON.parse(outcome.content).id).toBe(TOUR_ID)
+    expect(session.toolResults.details.map((detail) => detail.id)).toEqual([TOUR_ID])
+  })
+
+  it('找不到 → 告訴 AI 找不到（不是錯誤）', async () => {
+    const { session } = setup()
+
+    const outcome = await session.runTool('get_tour_detail', {
+      tourId: '22222222-2222-4222-8222-222222222222',
+    })
+
+    expect(outcome.isError).toBe(false)
+    expect(JSON.parse(outcome.content)).toEqual({ found: false })
+    expect(session.toolResults.details).toEqual([])
+  })
+
+  it('tourId 不是 uuid → 參數錯誤，不查資料', async () => {
+    const { session, getTourDetail } = setup()
+
+    const outcome = await session.runTool('get_tour_detail', { tourId: '北歐極光' })
+
+    expect(outcome.isError).toBe(true)
+    expect(getTourDetail).not.toHaveBeenCalled()
+  })
+})
+
+describe('request_human', () => {
+  it('呼叫 requestHuman 並標記已轉真人', async () => {
+    const { session, requestHuman } = setup()
+    expect(session.isHandoffRequested()).toBe(false)
+
+    const outcome = await session.runTool('request_human', { reason: '詢問取消費用' })
+
+    expect(outcome.isError).toBe(false)
+    expect(requestHuman).toHaveBeenCalledWith('詢問取消費用')
+    expect(session.isHandoffRequested()).toBe(true)
+  })
+
+  it('reason 超過 100 字 → 參數錯誤', async () => {
+    const { session, requestHuman } = setup()
+
+    const outcome = await session.runTool('request_human', { reason: '很'.repeat(101) })
+
+    expect(outcome.isError).toBe(true)
+    expect(requestHuman).not.toHaveBeenCalled()
+  })
+})
+
+it('不認識的工具 → 回錯誤給 AI', async () => {
+  const { session } = setup()
+
+  const outcome = await session.runTool('search_faq', {})
+
+  expect(outcome).toEqual({ content: '沒有這個工具：search_faq', isError: true })
+})

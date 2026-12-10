@@ -1,0 +1,185 @@
+import type Anthropic from '@anthropic-ai/sdk'
+import { tourFilterSchema, type Catalog, type TourDetail, type TourSummary } from '@travel/core'
+import { z } from 'zod'
+import { resolveMonthCandidates } from './monthRule.js'
+import type { ToolResults } from './numberCheck.js'
+
+// AI 可以呼叫的三個工具（全部唯讀，只有 request_human 會改轉真人狀態）
+// 參數一律先用 zod 驗證；驗證失敗回錯誤訊息給 AI 讓它重試，不丟例外
+
+// search_tours：沿用 core 的篩選條件，只把 month 換成「1～12 的數字」，年份由月份規則決定
+export const searchToursInputSchema = tourFilterSchema
+  .omit({ month: true, limit: true })
+  .extend({ month: z.number().int().min(1).max(12).optional() })
+
+export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
+
+export const requestHumanInputSchema = z.strictObject({ reason: z.string().trim().min(1).max(100) })
+
+export type SearchToursInput = z.output<typeof searchToursInputSchema>
+
+// zod schema → 給 Claude 看的 JSON Schema。用同一份 schema 產生，避免「告訴 AI 的」和「實際檢查的」不一致
+function toInputSchema(schema: z.ZodType): Anthropic.Tool.InputSchema {
+  // io: 'input' → 描述「AI 要傳進來的樣子」（transform 之前）
+  const jsonSchema = z.toJSONSchema(schema, { io: 'input' })
+  // $schema 是 JSON Schema 版本標記，Claude 不需要
+  delete jsonSchema.$schema
+  return { ...jsonSchema, type: 'object' }
+}
+
+export const toolDefinitions: Anthropic.Tool[] = [
+  {
+    name: 'search_tours',
+    description:
+      '搜尋本社可報名的行程。所有參數都選填，只填旅客有提到的條件。month 只填月份數字 1～12，不要填年份，年份由系統決定。結果依年月分組（yearMonth），沒有月份條件時 yearMonth 為 null。',
+    input_schema: toInputSchema(searchToursInputSchema),
+  },
+  {
+    name: 'get_tour_detail',
+    description:
+      '查詢單一行程的細節：行程內容、每日行程、可報名梯次（日期、價格、剩餘名額）。tourId 必須是 search_tours 結果或「最近看過的團」裡的 id。',
+    input_schema: toInputSchema(getTourDetailInputSchema),
+  },
+  {
+    name: 'request_human',
+    description:
+      '轉給真人客服。旅客要求真人，或問到取消、退費、條款、付款、需要個人資料的問題時呼叫。reason 用一句話說明原因（100 字內）。',
+    input_schema: toInputSchema(requestHumanInputSchema),
+  },
+]
+
+export type ToolDependencies = {
+  // 只需要這兩個查詢，測試時用假的 catalog 取代資料庫
+  catalog: Pick<Catalog, 'searchTours' | 'getTourDetail'>
+  // 台北今天（YYYY-MM-DD），月份規則用
+  today: string
+  // 寫一筆 search_history（資料表在 PR ④，先用參數注入）
+  recordSearch: (filter: SearchToursInput) => Promise<void>
+  // 把使用者改成 waiting_human（冪等由資料層負責，PR ④）
+  requestHuman: (reason: string) => Promise<void>
+}
+
+export type ToolCallOutcome = {
+  // 回給 AI 的 tool_result 內容（JSON 字串或錯誤說明）
+  content: string
+  isError: boolean
+}
+
+export type ToolSession = {
+  runTool: (name: string, input: unknown) => Promise<ToolCallOutcome>
+  // 這一輪工具查到的所有資料。renderReply、數字檢查、ID 檢查都只看這裡
+  toolResults: Required<ToolResults>
+  isHandoffRequested: () => boolean
+}
+
+// 一則旅客訊息建立一個 session：同一輪的工具呼叫共用同一份 toolResults
+export function createToolSession(dependencies: ToolDependencies): ToolSession {
+  const { catalog, today, recordSearch, requestHuman } = dependencies
+  const toolResults: Required<ToolResults> = { tours: [], details: [], searchedYearMonths: [] }
+  let handoffRequested = false
+
+  function rememberTours(tours: TourSummary[]): void {
+    for (const tour of tours) {
+      if (!toolResults.tours.some((known) => known.id === tour.id)) toolResults.tours.push(tour)
+    }
+  }
+
+  async function searchTours(input: SearchToursInput): Promise<ToolCallOutcome> {
+    const { month, ...filter } = input
+    const yearMonths = month === undefined ? [null] : resolveMonthCandidates(month, today)
+
+    const groups: { yearMonth: string | null; tours: ReturnType<typeof tourForModel>[] }[] = []
+    for (const yearMonth of yearMonths) {
+      const tours = await catalog.searchTours(
+        yearMonth === null ? filter : { ...filter, month: yearMonth },
+      )
+      if (yearMonth !== null) toolResults.searchedYearMonths.push(yearMonth)
+      rememberTours(tours)
+      // 沒有月份條件時，空結果也回一組（yearMonth: null），讓 AI 知道「查過了、沒有」
+      if (tours.length > 0 || yearMonth === null) {
+        groups.push({ yearMonth, tours: tours.map(tourForModel) })
+      }
+    }
+
+    await recordSearch(input)
+    return { content: JSON.stringify({ groups }), isError: false }
+  }
+
+  async function getTourDetail({ tourId }: { tourId: string }): Promise<ToolCallOutcome> {
+    const detail = await catalog.getTourDetail(tourId)
+    if (!detail) return { content: JSON.stringify({ found: false }), isError: false }
+
+    if (!toolResults.details.some((known) => known.id === detail.id)) {
+      toolResults.details.push(detail)
+    }
+    return { content: JSON.stringify(detailForModel(detail)), isError: false }
+  }
+
+  async function runRequestHuman({ reason }: { reason: string }): Promise<ToolCallOutcome> {
+    await requestHuman(reason)
+    handoffRequested = true
+    return { content: JSON.stringify({ handedOff: true }), isError: false }
+  }
+
+  async function runTool(name: string, input: unknown): Promise<ToolCallOutcome> {
+    switch (name) {
+      case 'search_tours':
+        return withValidInput(searchToursInputSchema, input, searchTours)
+      case 'get_tour_detail':
+        return withValidInput(getTourDetailInputSchema, input, getTourDetail)
+      case 'request_human':
+        return withValidInput(requestHumanInputSchema, input, runRequestHuman)
+      default:
+        return { content: `沒有這個工具：${name}`, isError: true }
+    }
+  }
+
+  return { runTool, toolResults, isHandoffRequested: () => handoffRequested }
+}
+
+// 先驗證參數；失敗就把原因回給 AI（不丟例外），通過才執行
+async function withValidInput<Schema extends z.ZodType>(
+  schema: Schema,
+  input: unknown,
+  run: (validInput: z.output<Schema>) => Promise<ToolCallOutcome>,
+): Promise<ToolCallOutcome> {
+  const parsed = schema.safeParse(input)
+  if (!parsed.success) {
+    return { content: `參數錯誤：${z.prettifyError(parsed.error)}`, isError: true }
+  }
+  return run(parsed.data)
+}
+
+// 給 AI 看的行程欄位：只放判斷需要的，不放圖片網址等雜訊
+function tourForModel(tour: TourSummary) {
+  return {
+    id: tour.id,
+    name: tour.name,
+    area: tour.area,
+    country: tour.country,
+    region: tour.region,
+    days: tour.days,
+    type: tour.type,
+    tags: tour.tags,
+    summary: tour.summary,
+    priceFrom: tour.priceFrom,
+    nextDepartDate: tour.nextDeparture.departDate,
+    isSample: tour.isSample,
+  }
+}
+
+function detailForModel(detail: TourDetail) {
+  return {
+    id: detail.id,
+    name: detail.name,
+    days: detail.days,
+    description: detail.description,
+    itinerary: detail.itinerary.map((day) => ({ day: day.day, title: day.title })),
+    departures: detail.departures.map((departure) => ({
+      departDate: departure.departDate,
+      price: departure.price,
+      seatsLeft: departure.seatsLeft,
+    })),
+    isSample: detail.isSample,
+  }
+}
