@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { resolveMonthCandidates } from './monthRule.js'
 import type { ToolResults } from './numberCheck.js'
 
-// AI 可以呼叫的三個工具（全部唯讀，只有 request_human 會改轉真人狀態）
+// AI 可以呼叫的三個工具，全部唯讀：request_human 只記下「AI 要求轉真人」，
+// 真正改轉真人狀態由 Worker 在回覆通過檢查後做（AI 手上沒有任何寫入能力）
 // 參數一律先用 zod 驗證；驗證失敗回錯誤訊息給 AI 讓它重試，不丟例外
 
 // search_tours：沿用 core 的篩選條件，只把 month 換成「1～12 的數字」，年份由月份規則決定
@@ -55,8 +56,6 @@ export type ToolDependencies = {
   today: string
   // 寫一筆 search_history（資料表在 PR ④，先用參數注入）
   recordSearch: (filter: SearchToursInput) => Promise<void>
-  // 把使用者改成 waiting_human（冪等由資料層負責，PR ④）
-  requestHuman: (reason: string) => Promise<void>
 }
 
 export type ToolCallOutcome = {
@@ -69,15 +68,18 @@ export type ToolSession = {
   runTool: (name: string, input: unknown) => Promise<ToolCallOutcome>
   // 這一輪工具查到的所有資料。renderReply、數字檢查、ID 檢查都只看這裡
   toolResults: Required<ToolResults>
-  isHandoffRequested: () => boolean
+  // AI 呼叫 request_human 時給的原因；沒呼叫是 null
+  handoffReason: () => string | null
 }
 
 // 一則旅客訊息建立一個 session：同一輪的工具呼叫共用同一份 toolResults
 export function createToolSession(dependencies: ToolDependencies): ToolSession {
-  const { catalog, today, recordSearch, requestHuman } = dependencies
+  const { catalog, today, recordSearch } = dependencies
   const toolResults: Required<ToolResults> = { tours: [], details: [], searchedYearMonths: [] }
-  let handoffRequested = false
+  let requestedHandoffReason: string | null = null
 
+  // 同一團出現在兩個年月時只留第一筆（今年那筆，也就是較近的梯次）。
+  // 顯示的「最近一梯」日期與價格都來自同一筆，彼此一致；AI 若提到另一年的數字會被數字檢查丟掉（偏保守）
   function rememberTours(tours: TourSummary[]): void {
     for (const tour of tours) {
       if (!toolResults.tours.some((known) => known.id === tour.id)) toolResults.tours.push(tour)
@@ -115,10 +117,10 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     return { content: JSON.stringify(detailForModel(detail)), isError: false }
   }
 
+  // 只記錄，不寫資料庫：這時還不知道最後回覆會不會通過檢查
   async function runRequestHuman({ reason }: { reason: string }): Promise<ToolCallOutcome> {
-    await requestHuman(reason)
-    handoffRequested = true
-    return { content: JSON.stringify({ handedOff: true }), isError: false }
+    requestedHandoffReason = reason
+    return { content: JSON.stringify({ handoffRecorded: true }), isError: false }
   }
 
   async function runTool(name: string, input: unknown): Promise<ToolCallOutcome> {
@@ -134,7 +136,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     }
   }
 
-  return { runTool, toolResults, isHandoffRequested: () => handoffRequested }
+  return { runTool, toolResults, handoffReason: () => requestedHandoffReason }
 }
 
 // 先驗證參數；失敗就把原因回給 AI（不丟例外），通過才執行

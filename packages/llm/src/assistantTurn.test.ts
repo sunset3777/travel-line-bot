@@ -25,7 +25,6 @@ function fakeClaude(...responses: ModelResponse[]) {
 }
 
 function setup(createMessage: CreateMessage) {
-  const requestHuman = vi.fn(async () => {})
   const session = createToolSession({
     catalog: {
       searchTours: async () => [makeTourSummary({ id: 't1', name: '北歐極光' })],
@@ -33,7 +32,6 @@ function setup(createMessage: CreateMessage) {
     },
     today: '2026-12-10',
     recordSearch: async () => {},
-    requestHuman,
   })
   const input: AnswerInput = {
     createMessage,
@@ -47,7 +45,7 @@ function setup(createMessage: CreateMessage) {
     today: '2026-12-10',
     isBusinessHours: true,
   }
-  return { input, requestHuman }
+  return { input }
 }
 
 describe('answerMessage', () => {
@@ -131,7 +129,6 @@ describe('answerMessage', () => {
       catalog: { searchTours: async () => [], getTourDetail: async () => null },
       today: '2026-12-10',
       recordSearch: async () => {},
-      requestHuman: async () => {},
     })
 
     const answer = await answerMessage({ ...input, session: emptySession })
@@ -140,18 +137,42 @@ describe('answerMessage', () => {
     expect(answer.messageDropped).toBe(false)
   })
 
-  it('呼叫 request_human → handoffRequested 為 true', async () => {
+  it('呼叫 request_human 且 intent 是 handoff → 回傳原因，交給 Worker 轉真人', async () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'request_human', { reason: '詢問取消費用' }),
       finalReply({ intent: 'handoff', message: '', tourIds: [] }),
     )
-    const { input, requestHuman } = setup(createMessage)
+    const { input } = setup(createMessage)
 
     const answer = await answerMessage(input)
 
-    expect(requestHuman).toHaveBeenCalledOnce()
-    expect(answer.handoffRequested).toBe(true)
+    expect(answer.handoffReason).toBe('詢問取消費用')
     expect(answer.text).toBe(HANDOFF_IN_BUSINESS_HOURS)
+  })
+
+  it('intent 是 handoff 但沒呼叫 request_human → 不能說已轉接，改回專人確認文字', async () => {
+    const createMessage = fakeClaude(finalReply({ intent: 'handoff', message: '', tourIds: [] }))
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer).toMatchObject({
+      text: FALLBACK_TEXT,
+      failure: 'handoff_not_requested',
+      handoffReason: null,
+    })
+  })
+
+  it('呼叫了 request_human 但最後回覆沒通過檢查 → 不轉真人', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'request_human', { reason: '詢問取消費用' }),
+      finalReply({ intent: 'handoff', message: '很'.repeat(101), tourIds: [] }),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer).toMatchObject({ text: FALLBACK_TEXT, handoffReason: null })
   })
 
   it('工具超過上限輪數還在要工具 → 改回專人確認文字，不再呼叫 Claude', async () => {

@@ -15,19 +15,16 @@ function setup(toursByMonth: Record<string, string[]> = {}) {
     id === TOUR_ID ? makeTourDetail({ id: TOUR_ID }) : null,
   )
   const recordSearch = vi.fn(async () => {})
-  const requestHuman = vi.fn(async () => {})
   const dependencies: ToolDependencies = {
     catalog: { searchTours, getTourDetail },
     today: '2026-12-10',
     recordSearch,
-    requestHuman,
   }
   return {
     session: createToolSession(dependencies),
     searchTours,
     getTourDetail,
     recordSearch,
-    requestHuman,
   }
 }
 
@@ -45,9 +42,9 @@ describe('toolDefinitions', () => {
   })
 
   it('search_tours 的 month 是 1～12 的整數（不讓 AI 傳年份）', () => {
-    const searchTool = toolDefinitions[0]
-    const properties = searchTool?.input_schema.properties as Record<string, unknown>
-    expect(properties.month).toMatchObject({ type: 'integer', minimum: 1, maximum: 12 })
+    expect(toolDefinitions[0]?.input_schema).toMatchObject({
+      properties: { month: { type: 'integer', minimum: 1, maximum: 12 } },
+    })
   })
 })
 
@@ -96,6 +93,18 @@ describe('search_tours', () => {
 
     expect(searchTours).toHaveBeenCalledWith({ country: '日本' })
     expect(JSON.parse(outcome.content).groups[0].yearMonth).toBeNull()
+  })
+
+  it('同一團今年、明年同月都有梯次 → toolResults 只留今年那筆（日期和價格來自同一筆）', async () => {
+    const { session } = setup({ '2026-12': ['t-same'], '2027-12': ['t-same'] })
+
+    const outcome = await session.runTool('search_tours', { month: 12 })
+
+    // 給 AI 看的結果兩組都有
+    expect(JSON.parse(outcome.content).groups).toHaveLength(2)
+    // 組字用的資料只留第一筆
+    expect(session.toolResults.tours.map((tour) => tour.id)).toEqual(['t-same'])
+    expect(session.toolResults.searchedYearMonths).toEqual(['2026-12', '2027-12'])
   })
 
   it('查到的行程累積到 toolResults（同一團不重複）', async () => {
@@ -166,24 +175,23 @@ describe('get_tour_detail', () => {
 })
 
 describe('request_human', () => {
-  it('呼叫 requestHuman 並標記已轉真人', async () => {
-    const { session, requestHuman } = setup()
-    expect(session.isHandoffRequested()).toBe(false)
+  it('只記下原因，不寫資料庫（AI 沒有寫入能力）', async () => {
+    const { session } = setup()
+    expect(session.handoffReason()).toBeNull()
 
     const outcome = await session.runTool('request_human', { reason: '詢問取消費用' })
 
     expect(outcome.isError).toBe(false)
-    expect(requestHuman).toHaveBeenCalledWith('詢問取消費用')
-    expect(session.isHandoffRequested()).toBe(true)
+    expect(session.handoffReason()).toBe('詢問取消費用')
   })
 
-  it('reason 超過 100 字 → 參數錯誤', async () => {
-    const { session, requestHuman } = setup()
+  it('reason 超過 100 字 → 參數錯誤，不記錄', async () => {
+    const { session } = setup()
 
     const outcome = await session.runTool('request_human', { reason: '很'.repeat(101) })
 
     expect(outcome.isError).toBe(true)
-    expect(requestHuman).not.toHaveBeenCalled()
+    expect(session.handoffReason()).toBeNull()
   })
 })
 

@@ -51,7 +51,12 @@ export type AnswerInput = {
   isBusinessHours: boolean
 }
 
-export type AnswerFailure = ReplyCheckFailure | 'too_many_tool_rounds' | 'model_stopped'
+export type AnswerFailure =
+  | ReplyCheckFailure
+  | 'too_many_tool_rounds'
+  | 'model_stopped'
+  // intent 是 handoff，但 AI 沒呼叫 request_human（不能告訴旅客「已轉接」）
+  | 'handoff_not_requested'
 
 export type Answer = {
   // 要送給旅客的文字
@@ -61,7 +66,9 @@ export type Answer = {
   // 沒通過的原因（記 log 用）；成功時沒有這個欄位
   failure?: AnswerFailure
   messageDropped: boolean
-  handoffRequested: boolean
+  // 要轉真人時的原因：只有「回覆通過檢查、intent 是 handoff、AI 真的呼叫了 request_human」才有值。
+  // Worker 看到有值才改 line_users（PR ④），其他情況都是 null
+  handoffReason: string | null
   usage: TokenUsage
 }
 
@@ -74,7 +81,7 @@ type LoopResult =
 export async function answerMessage(input: AnswerInput): Promise<Answer> {
   const { session } = input
   const loop = await runToolLoop(input)
-  const common = { handoffRequested: session.isHandoffRequested(), usage: loop.usage }
+  const common = { handoffReason: null, usage: loop.usage }
 
   if (!loop.ok) return fallback(loop.failure, common)
 
@@ -85,6 +92,10 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   })
   if (!checked.ok) return fallback(checked.failure, common)
 
+  const handoffReason = session.handoffReason()
+  const isHandoff = checked.reply.intent === 'handoff'
+  if (isHandoff && handoffReason === null) return fallback('handoff_not_requested', common)
+
   const rendered = renderReply({
     reply: checked.reply,
     toolResults: session.toolResults,
@@ -94,16 +105,14 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   })
   return {
     ...common,
+    handoffReason: isHandoff ? handoffReason : null,
     text: rendered.text,
     intent: checked.reply.intent,
     messageDropped: rendered.messageDropped,
   }
 }
 
-function fallback(
-  failure: AnswerFailure,
-  common: Pick<Answer, 'handoffRequested' | 'usage'>,
-): Answer {
+function fallback(failure: AnswerFailure, common: Pick<Answer, 'handoffReason' | 'usage'>): Answer {
   return { ...common, text: FALLBACK_TEXT, intent: null, failure, messageDropped: false }
 }
 
