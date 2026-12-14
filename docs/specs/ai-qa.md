@@ -56,11 +56,11 @@ Worker（concurrency 1）
 
 ### AI 可呼叫的工具（全部唯讀，參數用 zod 驗證）
 
-| 工具              | 參數                                                                                                   | 底層                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`maxPrice`、`days`、`type`、`tags`，皆選填 | `catalog.searchTours`（見下方「月份規則」） |
-| `get_tour_detail` | `tourId`（uuid）                                                                                       | `catalog.getTourDetail`（已含可報名梯次）   |
-| `request_human`   | `reason`（文字，≤ 100 字）                                                                             | 改 `line_users`（見「轉真人」）             |
+| 工具              | 參數                                                                                                   | 底層                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`maxPrice`、`days`、`type`、`tags`，皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
+| `get_tour_detail` | `tourId`（uuid）                                                                                       | `catalog.getTourDetail`（已含可報名梯次）                           |
+| `request_human`   | `reason`（文字，≤ 100 字）                                                                             | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
 - 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。
@@ -133,7 +133,8 @@ type AssistantReply = {
 
 ## 轉真人（M3 範圍）
 
-- `request_human` 冪等：`line_users.mode` 已是 `waiting_human` 就不更新時間、不重複轉接。
+- AI 的工具全部唯讀：`request_human` 只在本輪記下原因，不寫資料庫。最後回覆通過檢查、`intent` 是 `handoff`、而且本輪真的呼叫過 `request_human`，Worker 才改 `line_users`；`intent` 是 `handoff` 卻沒呼叫工具 → 回「建議由專人確認」（記錄 `handoff_not_requested`）。
+- 轉真人寫入冪等：`line_users.mode` 已是 `waiting_human` 就不更新時間、不重複轉接。
 - 第一次呼叫：`mode = 'waiting_human'`、`handoff_requested_at = now`（M4 排隊用這個時間排序）。
 - `waiting_human` 期間 AI 照常回答一般問題。
 - 超過 `HUMAN_MODE_TIMEOUT_HOURS` 自動視為 `ai`（讀取時判斷，不需排程）。
@@ -228,17 +229,17 @@ type AssistantReply = {
 
 ## 測試（TDD，全部 mock Claude，不花額度）
 
-| 對象                     | 重點                                                           |
-| ------------------------ | -------------------------------------------------------------- |
-| `resolveMonthCandidates` | 本月、已過月份、12 月問 1 月、12 月問 12 月                    |
-| 工具 handler             | zod 驗證失敗回錯誤；月份規則；寫搜尋紀錄；`request_human` 冪等 |
-| `parseAssistantReply`    | ID 不在本輪結果、faqId 不存在、字數超過                        |
-| `renderReply`            | 每個 intent 的輸出；數字檢查；範例資料標示                     |
-| `maskPii`                | 正反例各 ≥ 10                                                  |
-| `isBusinessHours`        | 週末、08:29、08:30、18:00、跨時區                              |
-| 次數上限                 | 跨日重置、上限邊界、off_topic 計入                             |
-| Worker                   | 去重、已回覆不重送、逾時回忙碌、非白名單不 Push                |
-| 記憶組裝                 | 20 則／7 天、不含價格、搜尋紀錄格式                            |
+| 對象                     | 重點                                                                   |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `resolveMonthCandidates` | 本月、已過月份、12 月問 1 月、12 月問 12 月                            |
+| 工具 handler             | zod 驗證失敗回錯誤；月份規則；寫搜尋紀錄；`request_human` 只記錄不寫入 |
+| `parseAssistantReply`    | ID 不在本輪結果、faqId 不存在、字數超過                                |
+| `renderReply`            | 每個 intent 的輸出；數字檢查；範例資料標示                             |
+| `maskPii`                | 正反例各 ≥ 10                                                          |
+| `isBusinessHours`        | 週末、08:29、08:30、18:00、跨時區                                      |
+| 次數上限                 | 跨日重置、上限邊界、off_topic 計入                                     |
+| Worker                   | 去重、已回覆不重送、逾時回忙碌、非白名單不 Push                        |
+| 記憶組裝                 | 20 則／7 天、不含價格、搜尋紀錄格式                                    |
 
 ## PR 拆分
 
