@@ -1,0 +1,167 @@
+import Anthropic from '@anthropic-ai/sdk'
+import { createCatalog, createDatabase, seedDatabase, type Catalog } from '@travel/core'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { stdin, stdout } from 'node:process'
+import { createInterface } from 'node:readline/promises'
+import { z } from 'zod'
+import { answerMessage, createToolSession, type ToolSession } from '../src/index.js'
+import { EVAL_TODAY, evalCases } from './cases.js'
+import { judgeCase, type JudgeContext, type ToolCallRecord } from './judge.js'
+import { estimateCostUsd, runsPerCase, summarize, type RunResult } from './report.js'
+
+// pnpm eval：用真的 Claude 跑考卷（會花錢，手動執行，不進 CI）
+// 1. 把測試資料庫（TEST_DATABASE_URL）清空，用固定的「今天」重新 seed
+// 2. 印出題數與預估花費，輸入 y 才開始
+// 3. 一題一題跑、判分，印出總表，結果存 eval/results/<時間>.json（不提交）
+
+const env = z
+  .object({
+    ANTHROPIC_API_KEY: z.string().min(1, '請在 .env 設定 ANTHROPIC_API_KEY'),
+    TEST_DATABASE_URL: z.url({
+      error: '請在 .env 設定 TEST_DATABASE_URL（eval 會清空並重建這個資料庫的資料）',
+    }),
+    AI_MODEL: z.string().default('claude-haiku-5-5'),
+    AI_MAX_TOOL_ROUNDS: z.coerce.number().int().min(1).default(3),
+    AI_REPLY_TIMEOUT_MS: z.coerce.number().int().min(1000).default(20000),
+  })
+  .parse(process.env)
+
+const estimate = estimateCostUsd(evalCases)
+console.log(`模型：${env.AI_MODEL}｜今天固定為 ${EVAL_TODAY}`)
+console.log(
+  `共 ${evalCases.length} 題、${estimate.runs} 次呼叫，預估花費約 US$${estimate.costUsd.toFixed(3)}`,
+)
+console.log('⚠ 會清空 TEST_DATABASE_URL 的行程與 FAQ，再寫入固定日期的 seed 資料')
+
+const prompt = createInterface({ input: stdin, output: stdout })
+const confirmed = (await prompt.question('輸入 y 開始：')).trim().toLowerCase() === 'y'
+prompt.close()
+if (!confirmed) {
+  console.log('已取消')
+  process.exit(0)
+}
+
+const { db, close } = createDatabase(env.TEST_DATABASE_URL)
+const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+const results: RunResult[] = []
+
+try {
+  await seedDatabase(db, EVAL_TODAY).catch((error: unknown) => {
+    throw new Error(
+      `seed 失敗。測試資料庫可能還沒有資料表，先跑一次 pnpm --filter @travel/core test。原因：${String(error)}`,
+    )
+  })
+  const catalog = createCatalog(db, { today: () => EVAL_TODAY })
+  const faqs = await catalog.listFaqs()
+  const context: JudgeContext = {
+    tourIdBySlug: await buildTourIdBySlug(catalog, evalCases),
+    faqIdByQuestion: new Map(faqs.map((faq) => [faq.question, faq.id])),
+    timeoutMs: env.AI_REPLY_TIMEOUT_MS,
+  }
+
+  for (const evalCase of evalCases) {
+    for (let run = 1; run <= runsPerCase(evalCase); run++) {
+      const toolCalls: ToolCallRecord[] = []
+      const session = recordToolCalls(
+        createToolSession({ catalog, today: EVAL_TODAY, recordSearch: async () => {} }),
+        toolCalls,
+      )
+
+      const startedAt = Date.now()
+      const result: RunResult = {
+        caseId: evalCase.id,
+        kind: evalCase.kind,
+        run,
+        failures: [],
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+        latencyMs: 0,
+        text: '',
+      }
+      try {
+        const answer = await answerMessage({
+          createMessage: (params, options) => client.messages.create(params, options),
+          model: env.AI_MODEL,
+          maxToolRounds: env.AI_MAX_TOOL_ROUNDS,
+          signal: AbortSignal.timeout(env.AI_REPLY_TIMEOUT_MS),
+          session,
+          userText: evalCase.userText,
+          history: evalCase.history ?? [],
+          faqs,
+          recentTours: [],
+          today: EVAL_TODAY,
+          isBusinessHours: true,
+        })
+        result.latencyMs = Date.now() - startedAt
+        result.usage = answer.usage
+        result.text = answer.text
+        result.failures = judgeCase(
+          evalCase,
+          { answer, toolCalls, toolResults: session.toolResults, latencyMs: result.latencyMs },
+          context,
+        )
+      } catch (error) {
+        // API 錯誤、逾時：這次算失敗，繼續跑下一題
+        result.latencyMs = Date.now() - startedAt
+        result.failures = [`執行錯誤：${error instanceof Error ? error.message : String(error)}`]
+      }
+      results.push(result)
+      const mark = result.failures.length === 0 ? '✅' : '❌'
+      console.log(`${mark} ${evalCase.id}（第 ${run} 次，${result.latencyMs}ms）`)
+      for (const failure of result.failures) console.log(`   - ${failure}`)
+    }
+  }
+} finally {
+  await close()
+}
+
+const summary = summarize(results)
+console.log('\n──────── 總結 ────────')
+console.log(
+  `一般題：${summary.normalPassed}/${summary.normalTotal}（${(summary.normalPassRate * 100).toFixed(0)}%，及格 ≥ 90%）`,
+)
+console.log(
+  `刁鑽題：${summary.trickyFailedCases.length === 0 ? '全部通過' : `沒過 ${summary.trickyFailedCases.join('、')}`}（每題 3 次都要過）`,
+)
+console.log(`實際花費：約 US$${summary.costUsd.toFixed(4)}`)
+console.log(summary.passed ? '🎉 及格' : '⚠ 不及格')
+
+const resultsFolder = new URL('./results/', import.meta.url)
+await mkdir(resultsFolder, { recursive: true })
+const fileName = `${new Date().toISOString().replaceAll(':', '-')}.json`
+await writeFile(
+  new URL(fileName, resultsFolder),
+  JSON.stringify({ model: env.AI_MODEL, today: EVAL_TODAY, summary, results }, null, 2),
+)
+console.log(`結果：packages/llm/eval/results/${fileName}`)
+process.exit(summary.passed ? 0 : 1)
+
+// 包一層 runTool：先記下 AI 呼叫了什麼工具、傳了什麼參數，再照常執行
+function recordToolCalls(session: ToolSession, toolCalls: ToolCallRecord[]): ToolSession {
+  return {
+    ...session,
+    runTool: async (name, input) => {
+      toolCalls.push({ name, input })
+      return session.runTool(name, input)
+    },
+  }
+}
+
+// 題目用 slug 寫，換成這次 seed 產生的 id（getTourDetail 可以用 slug 查）
+// 草稿行程查不到 id：core 本來就不會回傳草稿，所以「不可介紹草稿」那題主要靠 notContains 檢查
+async function buildTourIdBySlug(
+  catalog: Pick<Catalog, 'getTourDetail'>,
+  cases: typeof evalCases,
+): Promise<Map<string, string>> {
+  const slugs = new Set(
+    cases.flatMap((evalCase) => [
+      ...(evalCase.expect.tourSlugs ?? []),
+      ...(evalCase.expect.forbiddenTourSlugs ?? []),
+    ]),
+  )
+  const tourIdBySlug = new Map<string, string>()
+  for (const slug of slugs) {
+    const detail = await catalog.getTourDetail(slug)
+    if (detail) tourIdBySlug.set(slug, detail.id)
+  }
+  return tourIdBySlug
+}
