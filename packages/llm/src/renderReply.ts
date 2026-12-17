@@ -15,6 +15,7 @@ import {
   FALLBACK_TEXT,
   HANDOFF_AFTER_HOURS,
   HANDOFF_IN_BUSINESS_HOURS,
+  moreToursHint,
   NO_TOURS_FOUND,
   OFF_TOPIC_TEXT,
   SAMPLE_CONTENT_LABEL,
@@ -22,6 +23,7 @@ import {
 } from './replyTexts.js'
 
 const MAX_DEPARTURES_SHOWN = 5
+const MAX_TOURS_SHOWN = 5
 const MAX_RECENT_TOURS_SHOWN = 5
 
 export type RecentTour = { id: string; name: string }
@@ -110,7 +112,14 @@ function renderTourList(input: RenderInput): RenderedReply {
     return { text: message || NO_TOURS_FOUND, messageDropped }
   }
 
-  const text = joinParagraphs([message, ...tours.map(renderTourBlock), DISCLAIMER_PRICE])
+  const shownTours = tours.slice(0, MAX_TOURS_SHOWN)
+  const hiddenCount = tours.length - shownTours.length
+  const text = joinParagraphs([
+    message,
+    ...shownTours.map(renderTourBlock),
+    hiddenCount > 0 ? moreToursHint(hiddenCount) : '',
+    DISCLAIMER_PRICE,
+  ])
   return { text, messageDropped }
 }
 
@@ -123,6 +132,13 @@ function renderDetailBlock(detail: TourDetail): string {
     )
 
   const lines = [tourTitle(detail)]
+  // 每日行程也由程式從資料庫印出：旅客問「行程內容」時 AI 不用自己抄（eval 發現 AI 抄行程會超過字數）
+  if (detail.itinerary.length > 0) {
+    lines.push(
+      '每日行程：',
+      ...detail.itinerary.map((itineraryDay) => `D${itineraryDay.day} ${itineraryDay.title}`),
+    )
+  }
   if (departureLines.length > 0) {
     lines.push('可報名梯次：', ...departureLines)
   } else {

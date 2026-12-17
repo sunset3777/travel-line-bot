@@ -16,7 +16,9 @@ export const assistantReplySchema = z.object({
     'off_topic', // 與旅行社無關
   ]),
   message: z.string().max(GENERAL_TRAVEL_MESSAGE_MAX_LENGTH),
-  tourIds: z.array(z.string()).max(5),
+  // 不設上限：結構化輸出不會強制陣列長度，AI 偶爾給超過 5 個。id 都要通過「這一輪查到的」檢查，
+  // 多給沒有害處，由 renderReply 只顯示前 5 團（eval 發現：設上限會讓整則回覆作廢）
+  tourIds: z.array(z.string()),
   faqId: z.string().optional(),
 })
 
@@ -68,4 +70,17 @@ export function checkAssistantReply(
   }
 
   return { ok: true, reply }
+}
+
+// AI 回 search_tours 但只介紹 1 團、而且這一輪已經查過那團的細節 → 改用細節卡顯示。
+// eval 發現：旅客問「有哪些出發日期」，AI 查了細節，intent 卻偶爾填 search_tours，
+// 搜尋卡只顯示「最近一梯」，旅客看不到其他梯次。細節資料是工具從資料庫查回來的，改顯示細節不會有幻覺
+export function preferDetailWhenLookedUp(
+  reply: AssistantReply,
+  lookedUpDetailIds: ReadonlySet<string>,
+): AssistantReply {
+  if (reply.intent !== 'search_tours' || reply.tourIds.length !== 1) return reply
+  const [onlyTourId] = reply.tourIds
+  if (onlyTourId === undefined || !lookedUpDetailIds.has(onlyTourId)) return reply
+  return { ...reply, intent: 'tour_detail' }
 }

@@ -4,6 +4,7 @@ import type { Faq } from '@travel/core'
 import {
   assistantReplySchema,
   checkAssistantReply,
+  preferDetailWhenLookedUp,
   type AssistantReply,
   type ReplyCheckFailure,
   type ReplyIntent,
@@ -99,8 +100,10 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   const isHandoff = checked.reply.intent === 'handoff'
   if (isHandoff && handoffReason === null) return fallback('handoff_not_requested', common)
 
+  // 顯示用的回覆：查過細節的單一團改用細節卡。intent、reply 都回傳這個，Worker 和 eval 看到的就是旅客實際看到的
+  const reply = preferDetailWhenLookedUp(checked.reply, new Set(details.map((detail) => detail.id)))
   const rendered = renderReply({
-    reply: checked.reply,
+    reply,
     toolResults: session.toolResults,
     faqs: input.faqs,
     recentTours: input.recentTours,
@@ -110,8 +113,8 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
     ...common,
     handoffReason: isHandoff ? handoffReason : null,
     text: rendered.text,
-    intent: checked.reply.intent,
-    reply: checked.reply,
+    intent: reply.intent,
+    reply,
     messageDropped: rendered.messageDropped,
   }
 }

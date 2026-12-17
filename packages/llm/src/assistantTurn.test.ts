@@ -11,6 +11,7 @@ import {
   finalReply,
   makeFaq,
   makeModelResponse,
+  makeTourDetail,
   makeTourSummary,
   toolCall,
 } from './test/fixtures.js'
@@ -245,5 +246,58 @@ describe('answerMessage', () => {
     const answer = await answerMessage(input)
 
     expect(answer.usage).toEqual({ inputTokens: 200, outputTokens: 40, cacheReadTokens: 160 })
+  })
+})
+
+describe('answerMessage：查過細節的單一團改用細節卡', () => {
+  const TOUR_ID = '22222222-2222-4222-8222-222222222222'
+
+  it('AI 查了細節但 intent 填 search_tours → 顯示所有梯次，intent 回 tour_detail', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', { region: '北海道' }),
+      toolCall('call-2', 'get_tour_detail', { tourId: TOUR_ID }),
+      finalReply({ intent: 'search_tours', message: '出發日期如下', tourIds: [TOUR_ID] }),
+    )
+    const session = createToolSession({
+      catalog: {
+        searchTours: async () => [makeTourSummary({ id: TOUR_ID })],
+        getTourDetail: async (tourId) =>
+          tourId === TOUR_ID
+            ? makeTourDetail({
+                id: TOUR_ID,
+                departures: [
+                  {
+                    id: 'd1',
+                    departDate: '2027-01-19',
+                    returnDate: '2027-01-23',
+                    price: 42900,
+                    totalSeats: 20,
+                    seatsLeft: 6,
+                  },
+                  {
+                    id: 'd2',
+                    departDate: '2027-02-16',
+                    returnDate: '2027-02-20',
+                    price: 44900,
+                    totalSeats: 20,
+                    seatsLeft: 8,
+                  },
+                ],
+              })
+            : null,
+      },
+      today: '2026-12-10',
+      recordSearch: async () => {},
+    })
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage({ ...input, session })
+
+    expect(answer.failure).toBeUndefined()
+    expect(answer.intent).toBe('tour_detail')
+    expect(answer.reply?.intent).toBe('tour_detail')
+    expect(answer.text).toContain('可報名梯次：')
+    expect(answer.text).toContain('2027/1/19')
+    expect(answer.text).toContain('2027/2/16')
   })
 })

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { checkAssistantReply, type ReplyCheckContext } from './assistantReply.js'
+import {
+  checkAssistantReply,
+  preferDetailWhenLookedUp,
+  type AssistantReply,
+  type ReplyCheckContext,
+} from './assistantReply.js'
 
 const context: ReplyCheckContext = {
   toolTourIds: new Set(['t1', 't2']),
@@ -20,7 +25,6 @@ describe('checkAssistantReply', () => {
     ['不是物件', null],
     ['intent 不在清單', reply({ intent: 'buy_ticket' })],
     ['少了 tourIds', { intent: 'off_topic', message: '' }],
-    ['tourIds 超過 5 個', reply({ tourIds: ['1', '2', '3', '4', '5', '6'] })],
     ['message 超過 200 字', reply({ intent: 'general_travel', message: '字'.repeat(201) })],
   ])('%s → invalid_format', (_label, rawReply) => {
     expect(checkAssistantReply(rawReply, context)).toEqual({ ok: false, failure: 'invalid_format' })
@@ -36,6 +40,15 @@ describe('checkAssistantReply', () => {
       reply({ intent: 'general_travel', message: '字'.repeat(200), tourIds: [] }),
       context,
     )
+    expect(result.ok).toBe(true)
+  })
+
+  it('tourIds 超過 5 個也合格（顯示幾團由 renderReply 決定）', () => {
+    const tourIds = ['t1', 't2', 't3', 't4', 't5', 't6']
+    const result = checkAssistantReply(reply({ tourIds }), {
+      ...context,
+      toolTourIds: new Set(tourIds),
+    })
     expect(result.ok).toBe(true)
   })
 
@@ -57,5 +70,25 @@ describe('checkAssistantReply', () => {
   it('faqId 不在 FAQ 清單 → unknown_faq_id', () => {
     const result = checkAssistantReply(reply({ intent: 'faq', tourIds: [], faqId: 'f9' }), context)
     expect(result).toEqual({ ok: false, failure: 'unknown_faq_id' })
+  })
+})
+
+describe('preferDetailWhenLookedUp', () => {
+  const searchReply: AssistantReply = { intent: 'search_tours', message: '', tourIds: ['t1'] }
+
+  it('search_tours、只有 1 團、這團查過細節 → 改成 tour_detail，其他欄位不變', () => {
+    expect(preferDetailWhenLookedUp(searchReply, new Set(['t1']))).toEqual({
+      ...searchReply,
+      intent: 'tour_detail',
+    })
+  })
+
+  it.each<[string, AssistantReply, string[]]>([
+    ['這團沒查過細節', searchReply, ['t2']],
+    ['介紹 2 團', { ...searchReply, tourIds: ['t1', 't2'] }, ['t1', 't2']],
+    ['沒有介紹任何團', { ...searchReply, tourIds: [] }, ['t1']],
+    ['intent 不是 search_tours', { ...searchReply, intent: 'clarify' }, ['t1']],
+  ])('%s → 不改', (_label, reply, lookedUpDetailIds) => {
+    expect(preferDetailWhenLookedUp(reply, new Set(lookedUpDetailIds))).toBe(reply)
   })
 })
