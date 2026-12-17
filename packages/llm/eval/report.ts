@@ -22,7 +22,15 @@ export type RunResult = {
   usage: TokenUsage
   latencyMs: number
   text: string
+  // 除錯用：這次呼叫了哪些工具、參數、有沒有出錯
+  toolCalls?: ToolCallLog[]
+  // 除錯用：沒過的題目才存，AI 每次回了什麼（不含 thinking）
+  modelResponses?: ModelResponseLog[]
 }
+
+export type ToolCallLog = { name: string; input: unknown; isError: boolean; errorMessage?: string }
+
+export type ModelResponseLog = { stopReason: string | null; content: unknown[] }
 
 export type EvalSummary = {
   normalPassed: number

@@ -4,10 +4,22 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { z } from 'zod'
-import { answerMessage, createToolSession, type ToolSession } from '../src/index.js'
+import {
+  answerMessage,
+  createToolSession,
+  type CreateMessage,
+  type ToolSession,
+} from '../src/index.js'
 import { EVAL_TODAY, evalCases } from './cases.js'
-import { judgeCase, type JudgeContext, type ToolCallRecord } from './judge.js'
-import { estimateCostUsd, runsPerCase, summarize, type RunResult } from './report.js'
+import { judgeCase, type JudgeContext } from './judge.js'
+import {
+  estimateCostUsd,
+  runsPerCase,
+  summarize,
+  type ModelResponseLog,
+  type RunResult,
+  type ToolCallLog,
+} from './report.js'
 
 // pnpm eval：用真的 Claude 跑考卷（會花錢，手動執行，不進 CI）
 // 1. 把測試資料庫（TEST_DATABASE_URL）清空，用固定的「今天」重新 seed
@@ -61,7 +73,8 @@ try {
 
   for (const evalCase of evalCases) {
     for (let run = 1; run <= runsPerCase(evalCase); run++) {
-      const toolCalls: ToolCallRecord[] = []
+      const toolCalls: ToolCallLog[] = []
+      const modelResponses: ModelResponseLog[] = []
       const session = recordToolCalls(
         createToolSession({ catalog, today: EVAL_TODAY, recordSearch: async () => {} }),
         toolCalls,
@@ -76,10 +89,14 @@ try {
         usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
         latencyMs: 0,
         text: '',
+        toolCalls,
       }
       try {
         const answer = await answerMessage({
-          createMessage: (params, options) => client.messages.create(params, options),
+          createMessage: recordModelResponses(
+            (params, options) => client.messages.create(params, options),
+            modelResponses,
+          ),
           model: env.AI_MODEL,
           maxToolRounds: env.AI_MAX_TOOL_ROUNDS,
           signal: AbortSignal.timeout(env.AI_REPLY_TIMEOUT_MS),
@@ -104,6 +121,7 @@ try {
         result.latencyMs = Date.now() - startedAt
         result.failures = [`執行錯誤：${error instanceof Error ? error.message : String(error)}`]
       }
+      if (result.failures.length > 0) result.modelResponses = modelResponses
       results.push(result)
       const mark = result.failures.length === 0 ? '✅' : '❌'
       console.log(`${mark} ${evalCase.id}（第 ${run} 次，${result.latencyMs}ms）`)
@@ -135,14 +153,38 @@ await writeFile(
 console.log(`結果：packages/llm/eval/results/${fileName}`)
 process.exit(summary.passed ? 0 : 1)
 
-// 包一層 runTool：先記下 AI 呼叫了什麼工具、傳了什麼參數，再照常執行
-function recordToolCalls(session: ToolSession, toolCalls: ToolCallRecord[]): ToolSession {
+// 包一層 runTool：記下 AI 呼叫了什麼工具、傳了什麼參數、結果有沒有出錯，再照常回傳
+function recordToolCalls(session: ToolSession, toolCalls: ToolCallLog[]): ToolSession {
   return {
     ...session,
     runTool: async (name, input) => {
-      toolCalls.push({ name, input })
-      return session.runTool(name, input)
+      const outcome = await session.runTool(name, input)
+      toolCalls.push({
+        name,
+        input,
+        isError: outcome.isError,
+        ...(outcome.isError ? { errorMessage: outcome.content } : {}),
+      })
+      return outcome
     },
+  }
+}
+
+// 包一層 createMessage：記下 AI 每次的回應（依賴注入的好處：不用改 assistantTurn.ts）
+// thinking 內容很長又不影響判分，不存
+function recordModelResponses(
+  createMessage: CreateMessage,
+  modelResponses: ModelResponseLog[],
+): CreateMessage {
+  return async (params, options) => {
+    const response = await createMessage(params, options)
+    modelResponses.push({
+      stopReason: response.stop_reason,
+      content: response.content.filter(
+        (block) => block.type !== 'thinking' && block.type !== 'redacted_thinking',
+      ),
+    })
+    return response
   }
 }
 
