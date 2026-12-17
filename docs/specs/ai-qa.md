@@ -63,7 +63,8 @@ Worker（concurrency 1）
 | `request_human`   | `reason`（文字，≤ 100 字）                                                                             | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
-- 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。
+- `search_tours` 全部查無結果時，回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有（避免用完工具輪數）。
+- 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。清單用短編號 `F1`、`F2`…（依 FAQ 順序），程式再對回資料庫 id（AI 抄 UUID 容易抄錯）。
 - 參數驗證失敗 → 回 `tool_result` 錯誤訊息給 AI，不丟例外。
 
 #### 月份規則（「看資料決定」）
@@ -101,9 +102,9 @@ type AssistantReply = {
     | 'clarify' // 指代不明，請旅客選
     | 'general_travel' // 一般旅遊常識（Demo 先放行觀察）
     | 'off_topic' // 與旅行社無關
-  message: string // 說明文字；general_travel ≤ 200 字，其餘 ≤ 100 字
+  message: string // 說明文字；general_travel ≤ 200 字，其餘 ≤ 100 字（超過只丟掉 message，卡片照送）
   tourIds: string[] // 要介紹的行程（不設上限，程式只顯示前 5 團）；必須出現在本輪工具結果中
-  faqId?: string // intent = faq 時必填，必須存在於 FAQ 清單
+  faqId?: string // intent = faq 時必填，FAQ 清單的短編號（F1…）
 }
 ```
 
@@ -127,7 +128,7 @@ type AssistantReply = {
 - B（`search_tours`、`tour_detail` 結尾）：「價格與名額以報名時為準。」
 - C（歡迎訊息，M1 已有歡迎訊息，M3 補上）：「本帳號由 AI 協助回覆，內容僅供參考，報名細節以專人確認為準。」
 
-**數字檢查**：`search_tours`、`tour_detail`、`clarify` 的 `message` 裡若出現數字（含國字數字），每個數字都必須出現在本輪工具結果中；否則丟掉 `message`，只送程式組的內容。`general_travel` 的 `message` 不得出現本輪工具結果中的價格。
+**數字檢查**：`search_tours`、`tour_detail`、`clarify` 的 `message` 裡若出現數字（含國字數字），每個數字都必須出現在本輪工具結果中；否則丟掉 `message`，只送程式組的內容。`general_travel` 的 `message` 不得出現本輪工具結果中的價格，也不得出現任何金額（「數字＋元／塊」或 `NT$`，含國字），否則改送「建議由專人確認」。`tour_detail` 的 `tourIds` 必須有本輪 `get_tour_detail` 查到的團，否則視為格式錯誤（`missing_tour_detail`）。
 
 上面所有價格、日期、名額都來自本輪 `packages/core` 查詢結果，不來自記憶。
 
