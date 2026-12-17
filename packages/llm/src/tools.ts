@@ -9,9 +9,18 @@ import type { ToolResults } from './numberCheck.js'
 // 參數一律先用 zod 驗證；驗證失敗回錯誤訊息給 AI 讓它重試，不丟例外
 
 // search_tours：沿用 core 的篩選條件，只把 month 換成「1～12 的數字」，年份由月份規則決定
-export const searchToursInputSchema = tourFilterSchema
-  .omit({ month: true, limit: true })
-  .extend({ month: z.number().int().min(1).max(12).optional() })
+// 地點三個欄位加 describe：說明會跟著 JSON Schema 給 AI 看。
+// eval 發現 AI 會把「歐洲」填進 region（應該是 area），查到 0 筆就說沒有團
+const { area, country, region } = tourFilterSchema.shape
+export const searchToursInputSchema = tourFilterSchema.omit({ month: true, limit: true }).extend({
+  // area 的值跟著 seed 資料寫死；業主新增大區時要一起改（之後可改成從資料庫讀）
+  area: area.describe('大區域，只能填：東北亞、東南亞、歐洲、紐澳、郵輪、國內'),
+  country: country.describe('國家，例如：日本、韓國、瑞士、紐西蘭'),
+  region: region.describe(
+    '國家裡的地區，例如：北海道、首爾、峴港。旅客說「歐洲」「東南亞」這種大區域要填 area，不是 region',
+  ),
+  month: z.number().int().min(1).max(12).optional(),
+})
 
 export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
 
@@ -44,7 +53,7 @@ export const toolDefinitions: Anthropic.Tool[] = [
   {
     name: 'request_human',
     description:
-      '轉給真人客服。旅客要求真人，或問到取消、退費、條款、付款、需要個人資料的問題時呼叫。reason 用一句話說明原因（100 字內）。',
+      '轉給真人客服。旅客自己的訂單要取消、退費、改資料，付款出問題，條款爭議，需要個人資料，或旅客要求真人時呼叫。取消費用、付款方式這類一般規定請回 FAQ，不用轉真人。intent 用 handoff 前一定要先呼叫這個工具。reason 用一句話說明原因（100 字內）。',
     input_schema: toInputSchema(requestHumanInputSchema),
   },
 ]

@@ -46,6 +46,22 @@ describe('toolDefinitions', () => {
       properties: { month: { type: 'integer', minimum: 1, maximum: 12 } },
     })
   })
+
+  it('search_tours 的地點欄位有說明：大區域填 area，不是 region', () => {
+    const properties = toolDefinitions[0]?.input_schema.properties
+    expect(properties).toMatchObject({
+      area: { description: expect.stringContaining('歐洲') },
+      region: { description: expect.stringContaining('要填 area') },
+    })
+  })
+
+  it('search_tours 加了說明後，空字串仍視為沒填', async () => {
+    const { session, searchTours } = setup()
+
+    await session.runTool('search_tours', { area: '歐洲', region: '' })
+
+    expect(searchTours).toHaveBeenCalledWith({ area: '歐洲' })
+  })
 })
 
 describe('search_tours', () => {
