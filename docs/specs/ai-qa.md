@@ -102,7 +102,7 @@ type AssistantReply = {
     | 'general_travel' // 一般旅遊常識（Demo 先放行觀察）
     | 'off_topic' // 與旅行社無關
   message: string // 說明文字；general_travel ≤ 200 字，其餘 ≤ 100 字
-  tourIds: string[] // 要介紹的行程（≤ 5）；必須出現在本輪工具結果中
+  tourIds: string[] // 要介紹的行程（不設上限，程式只顯示前 5 團）；必須出現在本輪工具結果中
   faqId?: string // intent = faq 時必填，必須存在於 FAQ 清單
 }
 ```
