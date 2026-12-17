@@ -8,6 +8,7 @@ import {
   FALLBACK_TEXT,
   HANDOFF_AFTER_HOURS,
   HANDOFF_IN_BUSINESS_HOURS,
+  moreToursHint,
   NO_TOURS_FOUND,
   OFF_TOPIC_TEXT,
 } from './replyTexts.js'
@@ -53,6 +54,33 @@ describe('renderReply：search_tours', () => {
       ].join('\n\n'),
       messageDropped: false,
     })
+  })
+
+  it('超過 5 團：只顯示前 5 團，後面提示還有幾團', () => {
+    const manyTours = Array.from({ length: 7 }, (_, index) =>
+      makeTourSummary({ id: `m${index + 1}`, name: `行程${index + 1}` }),
+    )
+    const { text } = renderReply(
+      input(
+        { intent: 'search_tours', message: '', tourIds: manyTours.map((tour) => tour.id) },
+        { toolResults: { tours: manyTours, details: [] } },
+      ),
+    )
+    expect(text).toContain('行程5（')
+    expect(text).not.toContain('行程6（')
+    expect(text).toContain(moreToursHint(2))
+    expect(text.endsWith(DISCLAIMER_PRICE)).toBe(true)
+  })
+
+  it('message 超過 100 字 → 丟掉 message，行程照送', () => {
+    const result = renderReply(
+      input(
+        { intent: 'search_tours', message: '字'.repeat(101), tourIds: ['t1'] },
+        { toolResults: { tours, details: [] } },
+      ),
+    )
+    expect(result.messageDropped).toBe(true)
+    expect(result.text.startsWith('北歐極光')).toBe(true)
   })
 
   it('message 寫了查不到的價格 → 丟掉 message，行程照送', () => {
@@ -114,6 +142,24 @@ describe('renderReply：tour_detail', () => {
         DISCLAIMER_PRICE,
       ].join('\n\n'),
     )
+  })
+
+  it('有每日行程：從資料庫印出 D1、D2…，放在梯次前面', () => {
+    const detail = makeTourDetail({
+      id: 't1',
+      departures: [],
+      itinerary: [
+        { day: 1, title: '高雄 → 札幌', spots: [], meals: '晚', hotel: '' },
+        { day: 2, title: '札幌 → 小樽', spots: [], meals: '早午晚', hotel: '' },
+      ],
+    })
+    const { text } = renderReply(
+      input(
+        { intent: 'tour_detail', tourIds: ['t1'] },
+        { toolResults: { tours: [], details: [detail] } },
+      ),
+    )
+    expect(text).toContain('每日行程：\nD1 高雄 → 札幌\nD2 札幌 → 小樽\n目前沒有可報名的梯次。')
   })
 
   it('沒有可報名梯次', () => {
@@ -186,6 +232,21 @@ describe('renderReply：general_travel', () => {
       ),
     )
     expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
+  })
+
+  it.each(['瑞士團只要0元', '現在零元就能報名', '簽證費約 1,500 元', '大概 NT$ 3000'])(
+    '提到任何金額（%s）→ 建議由專人確認',
+    (message) => {
+      const result = renderReply(input({ intent: 'general_travel', message }))
+      expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
+    },
+  )
+
+  it('提到日期、天數等非金額數字 → 照常顯示', () => {
+    const { text } = renderReply(
+      input({ intent: 'general_travel', message: '元旦前後 3 天最熱鬧' }),
+    )
+    expect(text).toBe(`元旦前後 3 天最熱鬧\n\n${DISCLAIMER_GENERAL}`)
   })
 })
 

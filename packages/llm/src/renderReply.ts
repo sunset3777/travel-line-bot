@@ -1,8 +1,9 @@
 import type { Faq, TourDetail, TourSummary } from '@travel/core'
-import type { AssistantReply } from './assistantReply.js'
+import { MESSAGE_MAX_LENGTH, type AssistantReply } from './assistantReply.js'
 import { formatDate, formatPrice, formatYearMonth } from './format.js'
 import {
   collectKnownNumbers,
+  messageMentionsAnyPrice,
   messageMentionsToolPrice,
   messageNumbersAreKnown,
   type ToolResults,
@@ -15,6 +16,7 @@ import {
   FALLBACK_TEXT,
   HANDOFF_AFTER_HOURS,
   HANDOFF_IN_BUSINESS_HOURS,
+  moreToursHint,
   NO_TOURS_FOUND,
   OFF_TOPIC_TEXT,
   SAMPLE_CONTENT_LABEL,
@@ -22,6 +24,7 @@ import {
 } from './replyTexts.js'
 
 const MAX_DEPARTURES_SHOWN = 5
+const MAX_TOURS_SHOWN = 5
 const MAX_RECENT_TOURS_SHOWN = 5
 
 export type RecentTour = { id: string; name: string }
@@ -72,9 +75,11 @@ export function renderReply(input: RenderInput): RenderedReply {
   }
 }
 
-// AI 的 message 數字都查得到才保留；不然整段丟掉，只送程式組的內容
+// AI 的 message 不超過字數、數字都查得到才保留；不然整段丟掉，只送程式組的內容
+// （eval 發現 AI 會在 message 裡把所有梯次寫一遍而超過字數，卡片本來就會列出，丟掉 message 即可）
 function checkedMessage(input: RenderInput): { message: string; messageDropped: boolean } {
   const message = input.reply.message.trim()
+  if (message.length > MESSAGE_MAX_LENGTH) return { message: '', messageDropped: true }
   const knownNumbers = collectKnownNumbers(input.toolResults)
   if (messageNumbersAreKnown(message, knownNumbers)) return { message, messageDropped: false }
   return { message: '', messageDropped: true }
@@ -110,7 +115,14 @@ function renderTourList(input: RenderInput): RenderedReply {
     return { text: message || NO_TOURS_FOUND, messageDropped }
   }
 
-  const text = joinParagraphs([message, ...tours.map(renderTourBlock), DISCLAIMER_PRICE])
+  const shownTours = tours.slice(0, MAX_TOURS_SHOWN)
+  const hiddenCount = tours.length - shownTours.length
+  const text = joinParagraphs([
+    message,
+    ...shownTours.map(renderTourBlock),
+    hiddenCount > 0 ? moreToursHint(hiddenCount) : '',
+    DISCLAIMER_PRICE,
+  ])
   return { text, messageDropped }
 }
 
@@ -123,6 +135,13 @@ function renderDetailBlock(detail: TourDetail): string {
     )
 
   const lines = [tourTitle(detail)]
+  // 每日行程也由程式從資料庫印出：旅客問「行程內容」時 AI 不用自己抄（eval 發現 AI 抄行程會超過字數）
+  if (detail.itinerary.length > 0) {
+    lines.push(
+      '每日行程：',
+      ...detail.itinerary.map((itineraryDay) => `D${itineraryDay.day} ${itineraryDay.title}`),
+    )
+  }
   if (departureLines.length > 0) {
     lines.push('可報名梯次：', ...departureLines)
   } else {
@@ -159,7 +178,11 @@ function renderClarify(recentTours: RecentTour[]): string {
 
 function renderGeneralTravel(input: RenderInput): RenderedReply {
   const message = input.reply.message.trim()
-  if (message.length === 0 || messageMentionsToolPrice(message, input.toolResults)) {
+  if (
+    message.length === 0 ||
+    messageMentionsToolPrice(message, input.toolResults) ||
+    messageMentionsAnyPrice(message)
+  ) {
     return { text: FALLBACK_TEXT, messageDropped: message.length > 0 }
   }
   return { text: joinParagraphs([message, DISCLAIMER_GENERAL]), messageDropped: false }

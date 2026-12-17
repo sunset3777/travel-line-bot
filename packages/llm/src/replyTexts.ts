@@ -19,6 +19,11 @@ export const HANDOFF_AFTER_HOURS = '我們會在下個工作日 08:30 後回覆�
 export const CLARIFY_PROMPT = '請問您指的是哪一團？請回覆數字：'
 export const CLARIFY_WITHOUT_RECENT_TOURS = '請問您指的是哪一團？可以告訴我行程名稱嗎？'
 
+// 搜尋結果超過顯示上限時，接在團卡後面
+export function moreToursHint(hiddenCount: number): string {
+  return `還有 ${hiddenCount} 團沒列出，告訴我想去的地區或預算，我幫您縮小範圍。`
+}
+
 export const NO_TOURS_FOUND = '目前沒有符合條件的行程，可以換個月份或地區試試看。'
 
 // AI 回覆格式錯、或內容檢查沒過時，改送這段

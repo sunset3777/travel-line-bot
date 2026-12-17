@@ -126,3 +126,13 @@ export function messageMentionsToolPrice(message: string, toolResults: ToolResul
   ])
   return extractNumbers(message).some((value) => prices.has(value))
 }
+
+// 「數字＋元／塊」或 NT$：只要看起來像金額就算。國字也算（「零元」「三千元」）
+const PRICE_LIKE = /NT\$|(?:\d[\d,]*|[零〇一二兩三四五六七八九十百千萬]+)\s*(?:元|塊)/
+
+// 一般旅遊常識的 message 不可以出現任何金額。這一輪沒查資料時沒有價格可比對，
+// 「瑞士團只要0元」這種被旅客誘導的說法要擋在這裡（Codex review）。
+// 代價：常識提到費用（例：簽證費 1,500 元）也會改成請旅客找真人，寧可多轉、不報錯價
+export function messageMentionsAnyPrice(message: string): boolean {
+  return PRICE_LIKE.test(message)
+}

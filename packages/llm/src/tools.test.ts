@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { TourFilterInput } from '@travel/core'
-import { createToolSession, toolDefinitions, type ToolDependencies } from './tools.js'
+import {
+  createToolSession,
+  NOTHING_FOUND_HINT,
+  toolDefinitions,
+  type ToolDependencies,
+} from './tools.js'
 import { makeTourDetail, makeTourSummary } from './test/fixtures.js'
 
 const TOUR_ID = '11111111-1111-4111-8111-111111111111'
@@ -46,6 +51,22 @@ describe('toolDefinitions', () => {
       properties: { month: { type: 'integer', minimum: 1, maximum: 12 } },
     })
   })
+
+  it('search_tours 的地點欄位有說明：大區域填 area，不是 region', () => {
+    const properties = toolDefinitions[0]?.input_schema.properties
+    expect(properties).toMatchObject({
+      area: { description: expect.stringContaining('歐洲') },
+      region: { description: expect.stringContaining('要填 area') },
+    })
+  })
+
+  it('search_tours 加了說明後，空字串仍視為沒填', async () => {
+    const { session, searchTours } = setup()
+
+    await session.runTool('search_tours', { area: '歐洲', region: '' })
+
+    expect(searchTours).toHaveBeenCalledWith({ area: '歐洲' })
+  })
 })
 
 describe('search_tours', () => {
@@ -83,6 +104,7 @@ describe('search_tours', () => {
     const outcome = await session.runTool('search_tours', { month: 1 })
 
     expect(JSON.parse(outcome.content).groups).toEqual([])
+    expect(JSON.parse(outcome.content).hint).toBe(NOTHING_FOUND_HINT)
     expect(session.toolResults.searchedYearMonths).toEqual(['2027-01'])
   })
 
