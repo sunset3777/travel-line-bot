@@ -4,6 +4,7 @@ import type { Faq } from '@travel/core'
 import {
   assistantReplySchema,
   checkAssistantReply,
+  type AssistantReply,
   type ReplyCheckFailure,
   type ReplyIntent,
 } from './assistantReply.js'
@@ -63,6 +64,8 @@ export type Answer = {
   text: string
   // 通過檢查的意圖；失敗時是 null
   intent: ReplyIntent | null
+  // 通過檢查的 AI 回覆（tourIds、faqId）；失敗時是 null。Worker 存「最近看過的團」、eval 判分用
+  reply: AssistantReply | null
   // 沒通過的原因（記 log 用）；成功時沒有這個欄位
   failure?: AnswerFailure
   messageDropped: boolean
@@ -108,12 +111,20 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
     handoffReason: isHandoff ? handoffReason : null,
     text: rendered.text,
     intent: checked.reply.intent,
+    reply: checked.reply,
     messageDropped: rendered.messageDropped,
   }
 }
 
 function fallback(failure: AnswerFailure, common: Pick<Answer, 'handoffReason' | 'usage'>): Answer {
-  return { ...common, text: FALLBACK_TEXT, intent: null, failure, messageDropped: false }
+  return {
+    ...common,
+    text: FALLBACK_TEXT,
+    intent: null,
+    reply: null,
+    failure,
+    messageDropped: false,
+  }
 }
 
 async function runToolLoop(input: AnswerInput): Promise<LoopResult> {

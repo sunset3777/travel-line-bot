@@ -9,3 +9,6 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# pnpm eval 的結果（含 AI 回覆，不提交）
+packages/llm/eval/results/

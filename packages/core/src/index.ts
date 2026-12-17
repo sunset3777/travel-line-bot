@@ -11,3 +11,5 @@ export type {
   TourSummary,
 } from './queries/types.js'
 export { todayInTaipei } from './dates.js'
+// pnpm eval 用固定日期重建測試資料
+export { seedDatabase } from './seed/seed.js'
