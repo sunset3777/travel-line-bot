@@ -43,6 +43,9 @@ export type RenderedReply = {
   text: string
   // AI 的 message 沒通過數字檢查被丟掉（記 log 用）
   messageDropped: boolean
+  // 實際顯示給旅客的行程 id（最多 5 團）。Answer、Worker 的「最近看過的團」、eval 判分都用這份，
+  // 不用 AI 給的完整 tourIds：排在第 6 個以後的團旅客看不到，不能算有介紹（Codex review）
+  shownTourIds: string[]
 }
 
 // 純函式：只看參數、只回傳文字。不查資料庫、不讀現在時間，所以測試只要比對字串
@@ -55,18 +58,19 @@ export function renderReply(input: RenderInput): RenderedReply {
     case 'tour_detail':
       return renderTourDetail(input)
     case 'faq':
-      return { text: renderFaq(reply.faqId, input.faqs), messageDropped: false }
+      return { text: renderFaq(reply.faqId, input.faqs), messageDropped: false, shownTourIds: [] }
     case 'handoff':
       return {
         text: input.isBusinessHours ? HANDOFF_IN_BUSINESS_HOURS : HANDOFF_AFTER_HOURS,
         messageDropped: false,
+        shownTourIds: [],
       }
     case 'clarify':
-      return { text: renderClarify(input.recentTours), messageDropped: false }
+      return { text: renderClarify(input.recentTours), messageDropped: false, shownTourIds: [] }
     case 'general_travel':
       return renderGeneralTravel(input)
     case 'off_topic':
-      return { text: OFF_TOPIC_TEXT, messageDropped: false }
+      return { text: OFF_TOPIC_TEXT, messageDropped: false, shownTourIds: [] }
     default: {
       // 新增 intent 卻忘了寫 case 時，TypeScript 會在這裡報錯
       const unhandledIntent: never = reply.intent
@@ -112,7 +116,7 @@ function renderTourList(input: RenderInput): RenderedReply {
   const tours = pickInReplyOrder(input.reply.tourIds, input.toolResults.tours)
 
   if (tours.length === 0) {
-    return { text: message || NO_TOURS_FOUND, messageDropped }
+    return { text: message || NO_TOURS_FOUND, messageDropped, shownTourIds: [] }
   }
 
   const shownTours = tours.slice(0, MAX_TOURS_SHOWN)
@@ -123,7 +127,7 @@ function renderTourList(input: RenderInput): RenderedReply {
     hiddenCount > 0 ? moreToursHint(hiddenCount) : '',
     DISCLAIMER_PRICE,
   ])
-  return { text, messageDropped }
+  return { text, messageDropped, shownTourIds: shownTours.map((tour) => tour.id) }
 }
 
 function renderDetailBlock(detail: TourDetail): string {
@@ -155,10 +159,10 @@ function renderTourDetail(input: RenderInput): RenderedReply {
   const { message, messageDropped } = checkedMessage(input)
   const [detail] = pickInReplyOrder(input.reply.tourIds, input.toolResults.details)
 
-  if (!detail) return { text: FALLBACK_TEXT, messageDropped }
+  if (!detail) return { text: FALLBACK_TEXT, messageDropped, shownTourIds: [] }
 
   const text = joinParagraphs([message, renderDetailBlock(detail), DISCLAIMER_PRICE])
-  return { text, messageDropped }
+  return { text, messageDropped, shownTourIds: [detail.id] }
 }
 
 function renderFaq(faqId: string | undefined, faqs: Faq[]): string {
@@ -183,7 +187,11 @@ function renderGeneralTravel(input: RenderInput): RenderedReply {
     messageMentionsToolPrice(message, input.toolResults) ||
     messageMentionsAnyPrice(message)
   ) {
-    return { text: FALLBACK_TEXT, messageDropped: message.length > 0 }
+    return { text: FALLBACK_TEXT, messageDropped: message.length > 0, shownTourIds: [] }
   }
-  return { text: joinParagraphs([message, DISCLAIMER_GENERAL]), messageDropped: false }
+  return {
+    text: joinParagraphs([message, DISCLAIMER_GENERAL]),
+    messageDropped: false,
+    shownTourIds: [],
+  }
 }
