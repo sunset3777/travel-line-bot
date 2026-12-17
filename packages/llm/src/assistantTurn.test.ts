@@ -167,7 +167,8 @@ describe('answerMessage', () => {
   it('呼叫了 request_human 但最後回覆沒通過檢查 → 不轉真人', async () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'request_human', { reason: '詢問取消費用' }),
-      finalReply({ intent: 'handoff', message: '很'.repeat(101), tourIds: [] }),
+      // 編了一個沒查過的行程 id → unknown_tour_id
+      finalReply({ intent: 'handoff', message: '', tourIds: ['t9'] }),
     )
     const { input } = setup(createMessage)
 
@@ -299,5 +300,29 @@ describe('answerMessage：查過細節的單一團改用細節卡', () => {
     expect(answer.text).toContain('可報名梯次：')
     expect(answer.text).toContain('2027/1/19')
     expect(answer.text).toContain('2027/2/16')
+  })
+})
+
+describe('answerMessage：FAQ 短編號', () => {
+  it('AI 回 F1 → reply.faqId 換回資料庫 id，顯示 FAQ 原文', async () => {
+    const createMessage = fakeClaude(
+      finalReply({ intent: 'faq', message: '', tourIds: [], faqId: 'F1' }),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer.failure).toBeUndefined()
+    expect(answer.reply?.faqId).toBe('faq-1')
+    expect(answer.text).toContain(faqs[0]?.answer ?? '')
+  })
+
+  it('AI 回資料庫的長 id（不是短編號）→ unknown_faq_id', async () => {
+    const createMessage = fakeClaude(
+      finalReply({ intent: 'faq', message: '', tourIds: [], faqId: 'faq-1' }),
+    )
+    const { input } = setup(createMessage)
+
+    expect((await answerMessage(input)).failure).toBe('unknown_faq_id')
   })
 })

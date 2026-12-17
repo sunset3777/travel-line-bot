@@ -8,6 +8,7 @@ import {
 
 const context: ReplyCheckContext = {
   toolTourIds: new Set(['t1', 't2']),
+  detailTourIds: new Set(['t1']),
   faqIds: new Set(['f1']),
 }
 
@@ -30,9 +31,9 @@ describe('checkAssistantReply', () => {
     expect(checkAssistantReply(rawReply, context)).toEqual({ ok: false, failure: 'invalid_format' })
   })
 
-  it('非一般旅遊常識，message 超過 100 字 → message_too_long', () => {
+  it('非一般旅遊常識，message 超過 100 字也通過（由 renderReply 丟掉 message）', () => {
     const result = checkAssistantReply(reply({ message: '字'.repeat(101) }), context)
-    expect(result).toEqual({ ok: false, failure: 'message_too_long' })
+    expect(result.ok).toBe(true)
   })
 
   it('一般旅遊常識可以到 200 字', () => {
@@ -55,6 +56,16 @@ describe('checkAssistantReply', () => {
   it('tourIds 有這一輪沒查到的 ID → unknown_tour_id', () => {
     const result = checkAssistantReply(reply({ tourIds: ['t1', 't9'] }), context)
     expect(result).toEqual({ ok: false, failure: 'unknown_tour_id' })
+  })
+
+  it('tour_detail 但這團沒查過細節 → missing_tour_detail', () => {
+    const result = checkAssistantReply(reply({ intent: 'tour_detail', tourIds: ['t2'] }), context)
+    expect(result).toEqual({ ok: false, failure: 'missing_tour_detail' })
+  })
+
+  it('tour_detail 且這團查過細節 → 通過', () => {
+    const result = checkAssistantReply(reply({ intent: 'tour_detail', tourIds: ['t1'] }), context)
+    expect(result.ok).toBe(true)
   })
 
   it('tour_detail 沒給 tourIds → missing_tour_id', () => {
