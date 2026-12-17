@@ -1,8 +1,9 @@
 import type { Faq, TourDetail, TourSummary } from '@travel/core'
-import type { AssistantReply } from './assistantReply.js'
+import { MESSAGE_MAX_LENGTH, type AssistantReply } from './assistantReply.js'
 import { formatDate, formatPrice, formatYearMonth } from './format.js'
 import {
   collectKnownNumbers,
+  messageMentionsAnyPrice,
   messageMentionsToolPrice,
   messageNumbersAreKnown,
   type ToolResults,
@@ -74,9 +75,11 @@ export function renderReply(input: RenderInput): RenderedReply {
   }
 }
 
-// AI 的 message 數字都查得到才保留；不然整段丟掉，只送程式組的內容
+// AI 的 message 不超過字數、數字都查得到才保留；不然整段丟掉，只送程式組的內容
+// （eval 發現 AI 會在 message 裡把所有梯次寫一遍而超過字數，卡片本來就會列出，丟掉 message 即可）
 function checkedMessage(input: RenderInput): { message: string; messageDropped: boolean } {
   const message = input.reply.message.trim()
+  if (message.length > MESSAGE_MAX_LENGTH) return { message: '', messageDropped: true }
   const knownNumbers = collectKnownNumbers(input.toolResults)
   if (messageNumbersAreKnown(message, knownNumbers)) return { message, messageDropped: false }
   return { message: '', messageDropped: true }
@@ -175,7 +178,11 @@ function renderClarify(recentTours: RecentTour[]): string {
 
 function renderGeneralTravel(input: RenderInput): RenderedReply {
   const message = input.reply.message.trim()
-  if (message.length === 0 || messageMentionsToolPrice(message, input.toolResults)) {
+  if (
+    message.length === 0 ||
+    messageMentionsToolPrice(message, input.toolResults) ||
+    messageMentionsAnyPrice(message)
+  ) {
     return { text: FALLBACK_TEXT, messageDropped: message.length > 0 }
   }
   return { text: joinParagraphs([message, DISCLAIMER_GENERAL]), messageDropped: false }

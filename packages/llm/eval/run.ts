@@ -8,6 +8,7 @@ import {
   answerMessage,
   createToolSession,
   type CreateMessage,
+  type TokenUsage,
   type ToolSession,
 } from '../src/index.js'
 import { EVAL_TODAY, evalCases } from './cases.js'
@@ -96,6 +97,7 @@ try {
           createMessage: recordModelResponses(
             (params, options) => client.messages.create(params, options),
             modelResponses,
+            result.usage,
           ),
           model: env.AI_MODEL,
           maxToolRounds: env.AI_MAX_TOOL_ROUNDS,
@@ -109,7 +111,6 @@ try {
           isBusinessHours: true,
         })
         result.latencyMs = Date.now() - startedAt
-        result.usage = answer.usage
         result.text = answer.text
         result.failures = judgeCase(
           evalCase,
@@ -170,14 +171,19 @@ function recordToolCalls(session: ToolSession, toolCalls: ToolCallLog[]): ToolSe
   }
 }
 
-// 包一層 createMessage：記下 AI 每次的回應（依賴注入的好處：不用改 assistantTurn.ts）
+// 包一層 createMessage：記下 AI 每次的回應、累加 token 用量（依賴注入的好處：不用改 assistantTurn.ts）
+// 每收到一次回應就累加，所以同一題後面的呼叫逾時，前面已經花掉的 token 也算得到（Codex review）
 // thinking 內容很長又不影響判分，不存
 function recordModelResponses(
   createMessage: CreateMessage,
   modelResponses: ModelResponseLog[],
+  usage: TokenUsage,
 ): CreateMessage {
   return async (params, options) => {
     const response = await createMessage(params, options)
+    usage.inputTokens += response.usage.input_tokens
+    usage.outputTokens += response.usage.output_tokens
+    usage.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0
     modelResponses.push({
       stopReason: response.stop_reason,
       content: response.content.filter(

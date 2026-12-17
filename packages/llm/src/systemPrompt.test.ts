@@ -20,8 +20,10 @@ describe('buildSystemPrompt', () => {
   })
 
   it('固定內容放 FAQ 的編號、分類、問題，但不放答案（答案由程式組字）', () => {
-    expect(fixedBlock?.text).toContain('faq-1｜報名｜怎麼報名？')
-    expect(fixedBlock?.text).toContain('faq-2｜簽證｜去日本要簽證嗎？')
+    // 用短編號 F1，不放資料庫的長 id（AI 抄長 id 容易抄錯）
+    expect(fixedBlock?.text).toContain('F1｜報名｜怎麼報名？')
+    expect(fixedBlock?.text).not.toContain('faq-1')
+    expect(fixedBlock?.text).toContain('F2｜簽證｜去日本要簽證嗎？')
     expect(fixedBlock?.text).not.toContain('不用')
   })
 

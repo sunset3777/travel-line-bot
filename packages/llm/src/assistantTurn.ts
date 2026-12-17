@@ -9,6 +9,7 @@ import {
   type ReplyCheckFailure,
   type ReplyIntent,
 } from './assistantReply.js'
+import { buildFaqIdByCode } from './faqCodes.js'
 import { renderReply, type RecentTour } from './renderReply.js'
 import { FALLBACK_TEXT } from './replyTexts.js'
 import { buildSystemPrompt } from './systemPrompt.js'
@@ -90,9 +91,12 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   if (!loop.ok) return fallback(loop.failure, common)
 
   const { tours, details } = session.toolResults
+  // AI 看到、回傳的是 FAQ 短編號（F1…），檢查也用短編號
+  const faqIdByCode = buildFaqIdByCode(input.faqs)
   const checked = checkAssistantReply(loop.rawReply, {
     toolTourIds: new Set([...tours, ...details].map((tour) => tour.id)),
-    faqIds: new Set(input.faqs.map((faq) => faq.id)),
+    detailTourIds: new Set(details.map((detail) => detail.id)),
+    faqIds: new Set(faqIdByCode.keys()),
   })
   if (!checked.ok) return fallback(checked.failure, common)
 
@@ -101,7 +105,11 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   if (isHandoff && handoffReason === null) return fallback('handoff_not_requested', common)
 
   // 顯示用的回覆：查過細節的單一團改用細節卡。intent、reply 都回傳這個，Worker 和 eval 看到的就是旅客實際看到的
-  const reply = preferDetailWhenLookedUp(checked.reply, new Set(details.map((detail) => detail.id)))
+  // FAQ 短編號換回資料庫 id，之後 renderReply、Worker、eval 都只看真正的 id
+  const reply = preferDetailWhenLookedUp(
+    withRealFaqId(checked.reply, faqIdByCode),
+    new Set(details.map((detail) => detail.id)),
+  )
   const rendered = renderReply({
     reply,
     toolResults: session.toolResults,
@@ -117,6 +125,14 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
     reply,
     messageDropped: rendered.messageDropped,
   }
+}
+
+function withRealFaqId(
+  reply: AssistantReply,
+  faqIdByCode: ReadonlyMap<string, string>,
+): AssistantReply {
+  if (reply.faqId === undefined) return reply
+  return { ...reply, faqId: faqIdByCode.get(reply.faqId) ?? reply.faqId }
 }
 
 function fallback(failure: AnswerFailure, common: Pick<Answer, 'handoffReason' | 'usage'>): Answer {
