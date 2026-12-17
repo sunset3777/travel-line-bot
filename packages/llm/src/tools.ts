@@ -26,6 +26,9 @@ export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
 
 export const requestHumanInputSchema = z.strictObject({ reason: z.string().trim().min(1).max(100) })
 
+export const NOTHING_FOUND_HINT =
+  '沒有符合的可報名行程（可能已額滿或沒有出團）。不要換條件重查，直接用 search_tours、tourIds 空陣列回覆旅客目前沒有。'
+
 export type SearchToursInput = z.output<typeof searchToursInputSchema>
 
 // zod schema → 給 Claude 看的 JSON Schema。用同一份 schema 產生，避免「告訴 AI 的」和「實際檢查的」不一致
@@ -113,7 +116,10 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     }
 
     await recordSearch(input)
-    return { content: JSON.stringify({ groups }), isError: false }
+    // 全部查無結果：直接叫 AI 停止重查。eval 發現首爾團額滿查不到時，AI 會一直換條件重查，用完工具輪數
+    const nothingFound = groups.every((group) => group.tours.length === 0)
+    const content = nothingFound ? { groups, hint: NOTHING_FOUND_HINT } : { groups }
+    return { content: JSON.stringify(content), isError: false }
   }
 
   async function getTourDetail({ tourId }: { tourId: string }): Promise<ToolCallOutcome> {

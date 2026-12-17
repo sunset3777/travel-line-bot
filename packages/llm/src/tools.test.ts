@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { TourFilterInput } from '@travel/core'
-import { createToolSession, toolDefinitions, type ToolDependencies } from './tools.js'
+import {
+  createToolSession,
+  NOTHING_FOUND_HINT,
+  toolDefinitions,
+  type ToolDependencies,
+} from './tools.js'
 import { makeTourDetail, makeTourSummary } from './test/fixtures.js'
 
 const TOUR_ID = '11111111-1111-4111-8111-111111111111'
@@ -99,6 +104,7 @@ describe('search_tours', () => {
     const outcome = await session.runTool('search_tours', { month: 1 })
 
     expect(JSON.parse(outcome.content).groups).toEqual([])
+    expect(JSON.parse(outcome.content).hint).toBe(NOTHING_FOUND_HINT)
     expect(session.toolResults.searchedYearMonths).toEqual(['2027-01'])
   })
 
