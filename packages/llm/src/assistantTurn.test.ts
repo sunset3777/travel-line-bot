@@ -326,3 +326,27 @@ describe('answerMessage：FAQ 短編號', () => {
     expect((await answerMessage(input)).failure).toBe('unknown_faq_id')
   })
 })
+
+describe('answerMessage：回傳實際顯示的行程', () => {
+  it('AI 給 6 團、要的團排第 6 個 → reply.tourIds 只有前 5 團（第 6 團不算有介紹）', async () => {
+    const tourIds = ['a1', 'a2', 'a3', 'a4', 'a5', 'wanted']
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', {}),
+      finalReply({ intent: 'search_tours', message: '', tourIds }),
+    )
+    const session = createToolSession({
+      catalog: {
+        searchTours: async () => tourIds.map((id) => makeTourSummary({ id, name: id })),
+        getTourDetail: async () => null,
+      },
+      today: '2026-12-10',
+      recordSearch: async () => {},
+    })
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage({ ...input, session })
+
+    expect(answer.reply?.tourIds).toEqual(['a1', 'a2', 'a3', 'a4', 'a5'])
+    expect(answer.text).not.toContain('wanted（')
+  })
+})

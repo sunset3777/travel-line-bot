@@ -53,6 +53,7 @@ describe('renderReply：search_tours', () => {
         DISCLAIMER_PRICE,
       ].join('\n\n'),
       messageDropped: false,
+      shownTourIds: ['t2', 't1'],
     })
   })
 
@@ -60,15 +61,18 @@ describe('renderReply：search_tours', () => {
     const manyTours = Array.from({ length: 7 }, (_, index) =>
       makeTourSummary({ id: `m${index + 1}`, name: `行程${index + 1}` }),
     )
-    const { text } = renderReply(
+    const result = renderReply(
       input(
         { intent: 'search_tours', message: '', tourIds: manyTours.map((tour) => tour.id) },
         { toolResults: { tours: manyTours, details: [] } },
       ),
     )
+    const { text } = result
     expect(text).toContain('行程5（')
     expect(text).not.toContain('行程6（')
     expect(text).toContain(moreToursHint(2))
+    // 回傳的是實際顯示的前 5 團，不是 AI 給的 7 團
+    expect(result.shownTourIds).toEqual(['m1', 'm2', 'm3', 'm4', 'm5'])
     expect(text.endsWith(DISCLAIMER_PRICE)).toBe(true)
   })
 
@@ -103,7 +107,7 @@ describe('renderReply：search_tours', () => {
   it('沒有行程時 message 的數字也要查得到，不然改用固定文字', () => {
     // 「1 月」的 1 不在這一輪工具結果裡（①-b 會把查詢的年月加進可用數字）
     const result = renderReply(input({ message: '1 月沒有歐洲團' }))
-    expect(result).toEqual({ text: NO_TOURS_FOUND, messageDropped: true })
+    expect(result).toEqual({ text: NO_TOURS_FOUND, messageDropped: true, shownTourIds: [] })
   })
 })
 
@@ -231,16 +235,20 @@ describe('renderReply：general_travel', () => {
         { toolResults: { tours: [makeTourSummary({ id: 't1' })], details: [] } },
       ),
     )
-    expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
+    expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true, shownTourIds: [] })
   })
 
-  it.each(['瑞士團只要0元', '現在零元就能報名', '簽證費約 1,500 元', '大概 NT$ 3000'])(
-    '提到任何金額（%s）→ 建議由專人確認',
-    (message) => {
-      const result = renderReply(input({ intent: 'general_travel', message }))
-      expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
-    },
-  )
+  it.each([
+    '瑞士團只要0元',
+    '現在零元就能報名',
+    '簽證費約 1,500 元',
+    '大概 NT$ 3000',
+    '瑞士團只要０元',
+    '只要ＮＴ＄０',
+  ])('提到任何金額（%s）→ 建議由專人確認', (message) => {
+    const result = renderReply(input({ intent: 'general_travel', message }))
+    expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true, shownTourIds: [] })
+  })
 
   it('提到日期、天數等非金額數字 → 照常顯示', () => {
     const { text } = renderReply(

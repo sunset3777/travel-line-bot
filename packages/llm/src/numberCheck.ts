@@ -133,6 +133,7 @@ const PRICE_LIKE = /NT\$|(?:\d[\d,]*|[零〇一二兩三四五六七八九十百
 // 一般旅遊常識的 message 不可以出現任何金額。這一輪沒查資料時沒有價格可比對，
 // 「瑞士團只要0元」這種被旅客誘導的說法要擋在這裡（Codex review）。
 // 代價：常識提到費用（例：簽證費 1,500 元）也會改成請旅客找真人，寧可多轉、不報錯價
+// 先轉半形（NFKC）：全形「０元」「ＮＴ＄０」也要抓到，跟 extractNumbers 一樣（Codex review）
 export function messageMentionsAnyPrice(message: string): boolean {
-  return PRICE_LIKE.test(message)
+  return PRICE_LIKE.test(message.normalize('NFKC'))
 }

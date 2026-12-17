@@ -122,7 +122,8 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
     handoffReason: isHandoff ? handoffReason : null,
     text: rendered.text,
     intent: reply.intent,
-    reply,
+    // tourIds 換成實際顯示的那幾團（AI 給 7 團只顯示 5 團時，後 2 團不算有介紹）
+    reply: { ...reply, tourIds: rendered.shownTourIds },
     messageDropped: rendered.messageDropped,
   }
 }
