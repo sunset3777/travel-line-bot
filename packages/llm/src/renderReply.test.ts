@@ -234,13 +234,17 @@ describe('renderReply：general_travel', () => {
     expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
   })
 
-  it.each(['瑞士團只要0元', '現在零元就能報名', '簽證費約 1,500 元', '大概 NT$ 3000'])(
-    '提到任何金額（%s）→ 建議由專人確認',
-    (message) => {
-      const result = renderReply(input({ intent: 'general_travel', message }))
-      expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
-    },
-  )
+  it.each([
+    '瑞士團只要0元',
+    '現在零元就能報名',
+    '簽證費約 1,500 元',
+    '大概 NT$ 3000',
+    '瑞士團只要０元',
+    '只要ＮＴ＄０',
+  ])('提到任何金額（%s）→ 建議由專人確認', (message) => {
+    const result = renderReply(input({ intent: 'general_travel', message }))
+    expect(result).toEqual({ text: FALLBACK_TEXT, messageDropped: true })
+  })
 
   it('提到日期、天數等非金額數字 → 照常顯示', () => {
     const { text } = renderReply(
