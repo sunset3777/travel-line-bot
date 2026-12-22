@@ -153,8 +153,24 @@ type AssistantReply = {
 ## 對話記憶（給 AI 的內容）
 
 1. **最近對話**：`chat_logs` 中該使用者最近 20 則、7 天內，**遮罩版文字**，依時間排序；不含工具結果與價格。
-2. **搜尋紀錄**：`search_history` 最近 10 筆、30 天內，格式如「12/03 歐洲｜12 月｜10 萬以內」。
+   - 不含現在這一則；Bot 回覆只放旅客有收到、而且回答成功的（`replied`／`pushed` 且 `failure` 為 null）。
+   - 介紹行程的回覆（`search_tours`、`tour_detail`）只留「編號＋團名（天數）」，價格、日期、名額、每日行程、AI 的說明都不放；其他意圖照原文。
+   - 旅客的訊息沒有得到回答時補一句「（這則訊息沒有回覆成功）」，AI 才不會把舊問題一起回答。
+2. **搜尋紀錄**：`search_history` 最近 10 筆、30 天內，格式如「12/03 歐洲｜12 月｜10 萬以內」（台北日期）；「今年／明年」換成搜尋當天算出的年份。
 3. **最近看過的團**：`line_users.recent_tours`，回覆中實際介紹過的行程，最多 5 團、30 天，只存 ID 與名稱，不存價格。
+
+位置：對話放在 Claude 的 `messages`；看過的團（附 ID）和搜尋紀錄放在 System Prompt 會變的那一段（快取點之後）。整理的程式是 `packages/llm/src/chatMemory.ts`（純函式）。
+
+**追問怎麼處理**（寫在 System Prompt「接續前面的對話」）：
+
+| 旅客說                       | 處理                                                                               |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| 「第二團」「剛剛那團」       | 對照最近一次列出的編號找到團名，用「最近看過的團」的 ID 查細節；不在清單裡就先搜尋 |
+| 「那團」但剛才列了好幾團     | 對不到唯一一團 → `clarify`，不猜                                                   |
+| 只補條件（「那 2 月呢？」）  | 沿用上一次的搜尋條件，只改旅客提到的那一項，重新搜尋                               |
+| 換地區（「那有歐洲的嗎？」） | 地點條件換掉，不帶著原本的國家                                                     |
+| 換話題（「可以刷卡嗎？」）   | 不沿用任何搜尋條件                                                                 |
+| 問剛才那團的價格、日期、名額 | 一律重新用工具查，不可以靠前面的對話回答                                           |
 
 ## 個資遮罩（`maskPii`，純函式）
 
@@ -283,7 +299,11 @@ type AssistantReply = {
    - 4b `feat/ai-job`：`apps/bot` 的 `handleAiJob(job, deps)`：呼叫 `maskPii`（遮罩後才寫 chat_logs、送 Claude）、逾時、Reply／Push、忙碌訊息，全用假 deps 測
    - 4c `feat/bot-queue`：BullMQ 佇列與 Worker、Webhook 改丟佇列、輸入中動畫、全站上限（Redis）
 5. `feat/bot-menu`：按鈕版查行程＋FAQ（不用 AI；規格 docs/specs/bot-menu.md），排在 bot-queue 之後
-6. `feat/chat-memory`：組對話記憶
+6. 對話記憶，拆成 4 個 PR（2026-12-22）
+   - 6a `feat/chat-memory-store`：`packages/core` 讀最近對話、搜尋紀錄
+   - 6b `feat/chat-memory-prompt`：`packages/llm` 整理成 AI 看的內容、System Prompt 加追問規則
+   - 6c `feat/chat-memory-eval`：eval 加 5 題追問題
+   - 6d `feat/chat-memory`：Worker 接上
 7. `feat/pii-mask`：`maskPii` 純函式與測試（2026-12-22 提前到 bot-queue 之前；Worker 還沒建，所以「接上 Worker」併入 `feat/bot-queue`：Worker 第 2 步就用 `maskPii`）
 
 ## 待確認
