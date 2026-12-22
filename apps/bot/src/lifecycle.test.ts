@@ -1,6 +1,12 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { onShutdownRequest, reportReady, READY_MESSAGE, SHUTDOWN_MESSAGE } from './lifecycle.js'
+import {
+  createPendingWork,
+  onShutdownRequest,
+  reportReady,
+  READY_MESSAGE,
+  SHUTDOWN_MESSAGE,
+} from './lifecycle.js'
 
 describe('onShutdownRequest', () => {
   it.each([
@@ -50,5 +56,33 @@ describe('reportReady', () => {
 
   it('單獨執行時（沒有 send）不做事', () => {
     expect(() => reportReady({})).not.toThrow()
+  })
+})
+
+describe('createPendingWork', () => {
+  it('等到進行中的工作都做完', async () => {
+    const pendingWork = createPendingWork()
+    let finishReply: () => void = () => undefined
+    let hasFinishedWaiting = false
+    pendingWork.track(new Promise<void>((resolve) => (finishReply = resolve)))
+
+    const waiting = pendingWork.waitForAll().then(() => (hasFinishedWaiting = true))
+    await Promise.resolve()
+    expect(hasFinishedWaiting).toBe(false)
+
+    finishReply()
+    await waiting
+    expect(hasFinishedWaiting).toBe(true)
+  })
+
+  it('其中一個失敗也不會丟錯誤，照樣等完其他的', async () => {
+    const pendingWork = createPendingWork()
+    pendingWork.track(Promise.reject(new Error('回覆失敗')))
+    pendingWork.track(Promise.resolve())
+    await expect(pendingWork.waitForAll()).resolves.toBeUndefined()
+  })
+
+  it('沒有進行中的工作：馬上結束', async () => {
+    await expect(createPendingWork().waitForAll()).resolves.toBeUndefined()
   })
 })
