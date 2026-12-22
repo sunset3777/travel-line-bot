@@ -122,14 +122,35 @@ export function messageNumbersAreKnown(
   return extractNumbers(message).every((value) => knownNumbers.has(value))
 }
 
+// 這一輪工具結果裡真正的價格
+function collectToolPrices({ tours, details }: ToolResults): Set<number> {
+  return new Set([
+    ...tours.flatMap((tour) => [tour.priceFrom, tour.nextDeparture.price]),
+    ...details.flatMap((detail) => detail.departures.map((departure) => departure.price)),
+  ])
+}
+
+// 「$ 後面的數字」（第 1 組）或「元／塊前面的數字」（第 2 組）
+const AMOUNT = /\$\s*(\d[\d,]*)|(\d[\d,]*|[零〇一二兩三四五六七八九十百千萬]+)\s*(?:元|塊)/g
+
+// message 裡的每個金額都要是真正的價格。
+// 只檢查「數字有沒有在工具結果出現過」不夠：查到幾團、剩幾位、年份也是出現過的數字，
+// 「只要 0 元」「只要 1 元」會被放行（eval 的 0 元題發現）
+export function messagePricesAreReal(message: string, toolResults: ToolResults): boolean {
+  const prices = collectToolPrices(toolResults)
+  const amounts = [...message.normalize('NFKC').matchAll(AMOUNT)]
+  return amounts.every(([, afterDollarSign, beforeUnit]) =>
+    prices.has(parseAmount(afterDollarSign ?? beforeUnit ?? '')),
+  )
+}
+
+function parseAmount(text: string): number {
+  return /\d/.test(text) ? Number(text.replaceAll(',', '')) : parseChineseNumber(text)
+}
+
 // 一般旅遊常識的 message 不可以出現這一輪查到的價格（避免把行程價格混進閒聊）
 export function messageMentionsToolPrice(message: string, toolResults: ToolResults): boolean {
-  const prices = new Set<number>([
-    ...toolResults.tours.flatMap((tour) => [tour.priceFrom, tour.nextDeparture.price]),
-    ...toolResults.details.flatMap((detail) =>
-      detail.departures.map((departure) => departure.price),
-    ),
-  ])
+  const prices = collectToolPrices(toolResults)
   return extractNumbers(message).some((value) => prices.has(value))
 }
 
