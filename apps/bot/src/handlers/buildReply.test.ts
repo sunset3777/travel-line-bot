@@ -1,4 +1,5 @@
 import type { webhook } from '@line/bot-sdk'
+import { TRIAL_NOTICE, WELCOME_TEXT } from '@travel/llm'
 import { describe, expect, it } from 'vitest'
 import { buildReply, getReplyToken } from './buildReply.js'
 
@@ -22,17 +23,21 @@ describe('buildReply', () => {
     expect(buildReply(event)).toBeNull()
   })
 
-  it('加好友會收到歡迎訊息', () => {
+  it.each([
+    { situation: '第一次加好友', isUnblocked: false },
+    { situation: '封鎖後又解除', isUnblocked: true },
+  ])('$situation：先收到歡迎訊息，再收到試用須知', ({ isUnblocked }) => {
     const event = {
       ...base,
       type: 'follow',
       replyToken: 'token-2',
-      follow: { isUnblocked: false },
+      follow: { isUnblocked },
     } as webhook.Event
 
-    const reply = buildReply(event)
-    expect(reply).toHaveLength(1)
-    expect(reply?.[0]).toMatchObject({ type: 'text' })
+    expect(buildReply(event)).toEqual([
+      { type: 'text', text: WELCOME_TEXT },
+      { type: 'text', text: TRIAL_NOTICE },
+    ])
   })
 
   it('貼圖等其他訊息不回覆', () => {
