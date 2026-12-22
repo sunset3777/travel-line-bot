@@ -48,11 +48,12 @@ pnpm dev
 看到 `Bot 啟動：http://localhost:3000（Webhook 路徑：/webhook）` 就是成功。LINE 需要公開的 HTTPS 網址，另開一個終端機：
 
 ```bash
-# 需先安裝 cloudflared（Windows：winget install --id Cloudflare.cloudflared）
+# 建議：在 .env 填 NGROK_AUTHTOKEN（免費，網址固定）
+# 沒填則用 Cloudflare，需先安裝 cloudflared（Windows：winget install --id Cloudflare.cloudflared）
 pnpm tunnel
 ```
 
-`pnpm tunnel` 會啟動 Cloudflare 快速 Tunnel，並用 `.env` 的 token 自動把新網址（加上 `/webhook`）設成 LINE 的 Webhook URL、完成驗證。看到 `✅ Webhook 已更新並驗證成功` 就可以用了。快速 Tunnel 每次重開網址都會變，所以每次開發都跑這個指令就好，不用進 LINE 後台改網址。詳見 [docs/specs/dev-tunnel.md](docs/specs/dev-tunnel.md)。
+`pnpm tunnel` 會開一條 Tunnel（有填 `NGROK_AUTHTOKEN` 用 ngrok，否則用 Cloudflare 快速 Tunnel），並用 `.env` 的 token 自動把網址（加上 `/webhook`）設成 LINE 的 Webhook URL、完成驗證。看到 `✅ Webhook 已更新並驗證成功` 就可以用了。每次開發都跑這個指令就好，不用進 LINE 後台改網址。Cloudflare 的新網址最近常要 5～20 分鐘才生效，遇到 `400 Invalid webhook endpoint URL` 請改用 ngrok。詳見 [docs/specs/dev-tunnel.md](docs/specs/dev-tunnel.md)。
 
 > Windows 剛裝完 pnpm 或 cloudflared 出現「無法辨識」或「找不到 cloudflared」：把 VS Code / 終端機整個關掉重開，
 > 或在目前視窗執行

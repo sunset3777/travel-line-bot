@@ -70,7 +70,7 @@ const botProcesses = [
     log,
   }),
 ]
-// Tunnel 不跟著更新重開：重開會換網址，中間會漏收訊息
+// Tunnel 不跟著更新重開：重開時會漏收訊息，用 Cloudflare 還會換網址
 const tunnelProcess = createBotProcess({
   name: 'Tunnel',
   scriptPath: 'src/devtools/tunnel.ts',
@@ -78,7 +78,7 @@ const tunnelProcess = createBotProcess({
   workingDirectory: botDirectory,
   // devtools 不編譯進 dist，所以用 tsx 直接跑
   nodeArguments: ['--import', 'tsx'],
-  // 新網址的 DNS 要一段時間才生效，還會重試
+  // 設定 LINE 網址失敗時會重試，要多等一下
   readyTimeoutMs: 90_000,
   // 太常申請新的快速 Tunnel 會被 Cloudflare 擋
   crashRestartDelayMs: 60_000,

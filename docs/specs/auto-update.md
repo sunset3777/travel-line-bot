@@ -47,14 +47,14 @@ pnpm live      # Webhook＋Worker＋Tunnel＋自動更新
    - 新版啟動失敗：切回原版本、編譯、重開。
    - 失敗的版本不再重試，等 `main` 出現下一個版本。
 
-8. Tunnel（`dev-tunnel.md` 的 `pnpm tunnel`）一起啟動，但更新時不重開，因為重開會換網址。以下情況會在 60 秒後換一條新的，並自動設定到 LINE：
-   - `cloudflared` 結束，或新網址一直設定不成功。
-   - 90 秒內沒有準備好（例如 `cloudflared` 還在跑，卻一直連不上）：先關掉它再換。
+8. Tunnel（`dev-tunnel.md` 的 `pnpm tunnel`）一起啟動，但更新時不重開，因為重開時會漏收訊息，用 Cloudflare 還會換網址。長時間執行請用 ngrok（固定網址）。以下情況會在 60 秒後重新開一條，並自動設定到 LINE：
+   - ngrok 連不上、`cloudflared` 結束，或網址一直設定不成功。
+   - 90 秒內沒有準備好（例如 `cloudflared` 還在跑，卻一直連不上）：先關掉它再重開。
    - 每 5 分鐘請 LINE 測試一次 Webhook，連續失敗 3 次。
 
 ## 已知限制
 
-- Tunnel 沒有斷線但 LINE 連不到時，最久約 15 分鐘才會換新的，期間的訊息收不到。
+- Tunnel 沒有斷線但 LINE 連不到時，最久約 15 分鐘才會重開，期間的訊息收不到。
 - 重開 Webhook 時約有 1 秒收不到訊息。LINE 後台開啟「Webhook 重送」可補回。
 - 退回舊版不會還原 migration。所以 migration 要向下相容（先加欄位，下一版再刪舊欄位）。
 - `pnpm live` 自己的程式更新後，要手動重開才會生效。
