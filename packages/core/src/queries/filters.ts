@@ -15,6 +15,8 @@ export const tourFilterSchema = z.strictObject({
   region: optionalText,
   type: optionalText,
   month: z.string().regex(MONTH_PATTERN, '月份格式要是 YYYY-MM').optional(),
+  // 出發年份（西元）：只看那一年出發的梯次。旅客問「明年有哪些團」時用
+  year: z.number().int().min(2000).max(2100).optional(),
   maxPrice: z.number().int().positive().optional(),
   days: z.number().int().min(1).max(60).optional(),
   tags: z.array(z.string().trim().min(1).max(20)).max(10).optional(),

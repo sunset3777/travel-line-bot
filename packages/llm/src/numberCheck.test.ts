@@ -74,6 +74,11 @@ describe('collectKnownNumbers', () => {
     expect(messageNumbersAreKnown('2027 年 1 月沒有歐洲團', knownNumbers)).toBe(true)
   })
 
+  it('查過的年份也算：問明年時，AI 說「2027 年」不會被丟掉', () => {
+    const knownNumbers = collectKnownNumbers({ tours: [], details: [], searchedYears: [2027] })
+    expect(messageNumbersAreKnown('2027 年目前有這些歐洲團', knownNumbers)).toBe(true)
+  })
+
   it('行程細節的梯次價格、名額、回程日期都算', () => {
     const knownNumbers = collectKnownNumbers({ tours: [], details: [makeTourDetail({ id: 't1' })] })
     for (const value of [159900, 6, 20, 2027, 1, 18, 27, 10]) {

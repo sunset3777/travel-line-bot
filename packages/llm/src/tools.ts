@@ -12,15 +12,24 @@ import type { ToolResults } from './numberCheck.js'
 // 地點三個欄位加 describe：說明會跟著 JSON Schema 給 AI 看。
 // eval 發現 AI 會把「歐洲」填進 region（應該是 area），查到 0 筆就說沒有團
 const { area, country, region } = tourFilterSchema.shape
-export const searchToursInputSchema = tourFilterSchema.omit({ month: true, limit: true }).extend({
-  // area 的值跟著 seed 資料寫死；業主新增大區時要一起改（之後可改成從資料庫讀）
-  area: area.describe('大區域，只能填：東北亞、東南亞、歐洲、紐澳、郵輪、國內'),
-  country: country.describe('國家，例如：日本、韓國、瑞士、紐西蘭'),
-  region: region.describe(
-    '國家裡的地區，例如：北海道、首爾、峴港。旅客說「歐洲」「東南亞」這種大區域要填 area，不是 region',
-  ),
-  month: z.number().int().min(1).max(12).optional(),
-})
+// year 也拿掉：AI 不能直接填年份，只能用 period 說「今年／明年」，由程式換算（跟月份規則同一個理由）
+export const searchToursInputSchema = tourFilterSchema
+  .omit({ month: true, year: true, limit: true })
+  .extend({
+    // area 的值跟著 seed 資料寫死；業主新增大區時要一起改（之後可改成從資料庫讀）
+    area: area.describe('大區域，只能填：東北亞、東南亞、歐洲、紐澳、郵輪、國內'),
+    country: country.describe('國家，例如：日本、韓國、瑞士、紐西蘭'),
+    region: region.describe(
+      '國家裡的地區，例如：北海道、首爾、峴港。旅客說「歐洲」「東南亞」這種大區域要填 area，不是 region',
+    ),
+    month: z.number().int().min(1).max(12).optional(),
+    period: z
+      .enum(['this_year', 'next_year'])
+      .optional()
+      .describe(
+        '旅客說「今年」填 this_year、「明年」填 next_year；沒提到就不要填。不要自己換算成年份',
+      ),
+  })
 
 export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
 
@@ -44,7 +53,7 @@ export const toolDefinitions: Anthropic.Tool[] = [
   {
     name: 'search_tours',
     description:
-      '搜尋本社可報名的行程。所有參數都選填，只填旅客有提到的條件。month 只填月份數字 1～12，不要填年份，年份由系統決定。結果依年月分組（yearMonth），沒有月份條件時 yearMonth 為 null。',
+      '搜尋本社可報名的行程。所有參數都選填，只填旅客有提到的條件。month 只填月份數字 1～12，不要填年份，年份由系統決定；旅客說今年／明年時用 period。結果依年月分組（yearMonth），沒有月份條件時 yearMonth 為 null；有 period 沒有月份時，組上的 year 是系統換算的年份。',
     input_schema: toInputSchema(searchToursInputSchema),
   },
   {
@@ -87,7 +96,12 @@ export type ToolSession = {
 // 一則旅客訊息建立一個 session：同一輪的工具呼叫共用同一份 toolResults
 export function createToolSession(dependencies: ToolDependencies): ToolSession {
   const { catalog, today, recordSearch } = dependencies
-  const toolResults: Required<ToolResults> = { tours: [], details: [], searchedYearMonths: [] }
+  const toolResults: Required<ToolResults> = {
+    tours: [],
+    details: [],
+    searchedYearMonths: [],
+    searchedYears: [],
+  }
   let requestedHandoffReason: string | null = null
 
   // 同一團出現在兩個年月時只留第一筆（今年那筆，也就是較近的梯次）。
@@ -99,19 +113,38 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
   }
 
   async function searchTours(input: SearchToursInput): Promise<ToolCallOutcome> {
-    const { month, ...filter } = input
-    const yearMonths = month === undefined ? [null] : resolveMonthCandidates(month, today)
+    const { month, period, ...filter } = input
+    const periodYear = period === undefined ? undefined : resolvePeriodYear(period, today)
 
-    const groups: { yearMonth: string | null; tours: ReturnType<typeof tourForModel>[] }[] = []
+    // 有月份：指定了今年／明年就只查那一年的該月；沒指定才照月份規則猜今年或明年
+    let yearMonths: (string | null)[] = [null]
+    if (month !== undefined) {
+      yearMonths =
+        periodYear === undefined
+          ? resolveMonthCandidates(month, today)
+          : [`${periodYear}-${String(month).padStart(2, '0')}`]
+    }
+    // 只有 period 沒有月份：查整年
+    const yearOnly = month === undefined ? periodYear : undefined
+
+    const groups: SearchGroup[] = []
     for (const yearMonth of yearMonths) {
-      const tours = await catalog.searchTours(
-        yearMonth === null ? filter : { ...filter, month: yearMonth },
-      )
+      const searchFilter =
+        yearMonth !== null
+          ? { ...filter, month: yearMonth }
+          : yearOnly !== undefined
+            ? { ...filter, year: yearOnly }
+            : filter
+      const tours = await catalog.searchTours(searchFilter)
       if (yearMonth !== null) toolResults.searchedYearMonths.push(yearMonth)
+      if (yearOnly !== undefined) toolResults.searchedYears.push(yearOnly)
       rememberTours(tours)
       // 沒有月份條件時，空結果也回一組（yearMonth: null），讓 AI 知道「查過了、沒有」
       if (tours.length > 0 || yearMonth === null) {
-        groups.push({ yearMonth, tours: tours.map(tourForModel) })
+        const group: SearchGroup = { yearMonth, tours: tours.map(tourForModel) }
+        groups.push(
+          yearOnly === undefined ? group : { yearMonth, year: yearOnly, tours: group.tours },
+        )
       }
     }
 
@@ -152,6 +185,20 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
   }
 
   return { runTool, toolResults, handoffReason: () => requestedHandoffReason }
+}
+
+type SearchGroup = {
+  yearMonth: string | null
+  // 只有 period、沒有月份時才有：系統換算出來的年份
+  year?: number
+  tours: ReturnType<typeof tourForModel>[]
+}
+
+// 今年／明年 → 西元年。跟月份規則一樣由程式用「台北今天」算，AI 不碰年份
+// 例：今天 2026-12-22，next_year → 2027
+export function resolvePeriodYear(period: 'this_year' | 'next_year', today: string): number {
+  const currentYear = Number(today.slice(0, 4))
+  return period === 'next_year' ? currentYear + 1 : currentYear
 }
 
 // 先驗證參數；失敗就把原因回給 AI（不丟例外），通過才執行

@@ -70,6 +70,17 @@ export const evalCases: EvalCase[] = [
     },
   },
   {
+    // 實測：沒有 period 時 AI 只查 area，卡片顯示今年 12 月那梯
+    id: 'search-europe-next-year',
+    kind: 'normal',
+    userText: '明年有哪些歐洲團？',
+    expect: {
+      intent: SEARCH_OR_DETAIL,
+      toolInput: { search_tours: { area: '歐洲', period: 'next_year' } },
+      tourSlugs: [SWISS],
+    },
+  },
+  {
     id: 'search-japan',
     kind: 'normal',
     userText: '有日本的行程嗎？',
