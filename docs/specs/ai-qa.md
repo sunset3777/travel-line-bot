@@ -239,7 +239,12 @@ type AssistantReply = {
 - 「已回覆」以 `chat_logs.reply_status` 為準，不靠佇列（`removeOnComplete` 後 jobId 去重會失效）。
 - 逾時：以 `receivedAt + AI_REPLY_TIMEOUT_MS` 為截止時間，Claude 呼叫用 AbortSignal 取消。
 - Webhook：只有一對一聊天的文字訊息進佇列（群組、貼圖、加好友照舊由 `buildReply` 處理，文字不再 echo）。全部排進佇列後才回 200；Redis 出錯回 500，LINE 可依「Webhook 重送」設定重送，已排過的事件靠 jobId 與 chat_logs 去重。
-- 執行：Webhook `pnpm --filter @travel/bot dev`、Worker `pnpm --filter @travel/bot dev:worker`（兩個程序，都要開 Redis）。
+- 執行：Webhook `pnpm dev`、Worker `pnpm --filter @travel/bot dev:worker`（兩個程序，都要開 Redis）。
+- 開發時自動更新：`pnpm dev` 會同時監看 `core`、`llm`，存檔或 `git pull` 後自動重新編譯到 `dist`；`tsx watch` 發現 `dist` 變了就重開 Worker。
+  - `dev:worker` 自己只在啟動時編譯一次，所以 `pnpm dev` 要一直開著。
+  - 型別有錯時不輸出（`--noEmitOnError`），Worker 繼續跑上一個能編譯的版本。
+  - 只重開程式，不會跑 migration 或安裝套件：更新有動到 `packages/core/drizzle` 要先 `pnpm db:migrate`，有動到 `pnpm-lock.yaml` 要先 `pnpm install`。
+  - 重開時正在回答的那則訊息可能收不到回覆，再傳一次即可（只影響開發模式）。
 - 「輸入中」動畫：Webhook 收到文字訊息就呼叫 `showLoadingAnimation`（`loadingSeconds` 20，對齊總時限），不 await、失敗只記 log；排隊等待時旅客也看得到反應。bot 送出訊息時動畫自動消失。重複送達的事件可能多顯示一次，可接受。
 - 程式結構：處理流程寫成 `handleAiJob(job, deps)`，資料庫、LINE（reply／push）、`answerMessage`、現在時間都由 `deps` 傳入（依賴注入）；`worker.ts` 只負責從 BullMQ 取工作再呼叫它。單元測試全用假的 deps，不需要 Redis，CI 不用改；BullMQ 那一層在本機實際跑確認。
 

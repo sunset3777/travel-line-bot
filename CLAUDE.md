@@ -19,6 +19,8 @@ pnpm test           # Vitest（整合測試需要 .env 的 TEST_DATABASE_URL）
 pnpm build
 ```
 
+AI Worker 另開終端機跑 `pnpm --filter @travel/bot dev:worker`。`pnpm dev` 會監看 `core`、`llm` 並自動重新編譯，兩個都開著時 Worker 會自動重開（細節見 `docs/specs/ai-qa.md`「佇列與 Worker」）。
+
 提交前 `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test` 都要通過（CI 會跑同樣的檢查）。
 
 ## 結構
