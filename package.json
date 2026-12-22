@@ -18,6 +18,7 @@
     "db:down": "docker compose -f docker/docker-compose.dev.yml down",
     "db:migrate": "pnpm --filter @travel/core db:migrate",
     "db:seed": "pnpm --filter @travel/core db:seed",
+    "questions": "pnpm --filter @travel/core questions",
     "eval": "pnpm --filter @travel/core build && pnpm --filter @travel/llm eval",
     "lint:fix": "eslint . --fix",
     "format:check": "prettier --check .",

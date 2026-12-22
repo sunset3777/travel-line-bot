@@ -12,6 +12,7 @@ pnpm db:up          # 啟動 Postgres（pgvector）與 Redis
 pnpm db:migrate     # 套用資料庫 migration（packages/core/drizzle）
 pnpm db:seed        # 寫入範例行程與 FAQ（會清空行程相關資料表）
 pnpm dev            # 開發模式
+pnpm questions      # 列出旅客最近問的問題（--problems 只列失敗、轉真人等）
 pnpm lint           # ESLint
 pnpm format:check   # Prettier（pnpm format 自動修正）
 pnpm typecheck
