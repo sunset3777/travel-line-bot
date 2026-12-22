@@ -93,8 +93,9 @@ function joinParagraphs(paragraphs: string[]): string {
   return paragraphs.filter((paragraph) => paragraph.length > 0).join('\n\n')
 }
 
+// 依 AI 給的順序挑出行程。AI 可能把同一團寫兩次，重複的只留第一次，不然旅客會看到兩張一樣的團（Codex review）
 function pickInReplyOrder<T extends { id: string }>(tourIds: string[], items: T[]): T[] {
-  return tourIds.flatMap((tourId) => items.filter((item) => item.id === tourId))
+  return [...new Set(tourIds)].flatMap((tourId) => items.filter((item) => item.id === tourId))
 }
 
 function tourTitle(tour: { name: string; days: number; isSample: boolean }): string {

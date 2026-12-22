@@ -38,6 +38,17 @@ describe('renderReply：search_tours', () => {
     }),
   ]
 
+  it('AI 把同一團寫兩次：只顯示一次', () => {
+    const rendered = renderReply(
+      input(
+        { intent: 'search_tours', message: '', tourIds: ['t1', 't1', 't2'] },
+        { toolResults: { tours, details: [] } },
+      ),
+    )
+    expect(rendered.shownTourIds).toEqual(['t1', 't2'])
+    expect(rendered.text.split('北海道雪祭').length - 1).toBe(1)
+  })
+
   it('message＋每團一段（照 AI 給的順序）＋免責文字 B', () => {
     const result = renderReply(
       input(

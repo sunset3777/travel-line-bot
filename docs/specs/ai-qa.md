@@ -216,6 +216,8 @@ type AssistantReply = {
 | created_at                                       | timestamptz      |                                                 |
 
 - 旅客訊息一定有 `webhook_event_id`，Bot 回覆一定沒有（資料庫 check 限制）。
+- `failure` 除了 AI 回覆檢查的原因，Worker 另外會寫：`daily_limit`（次數用完）、`timeout`（超過總時限，含排隊）、`model_error`（Claude API 出錯）。
+- `reply_status`：Reply 成功 `replied`；replyToken 失效且在白名單改 Push 成功 `pushed`；失效但不在白名單 `undelivered`；Reply 其他錯誤或 Push 失敗 `failed`（Reply 其他錯誤不改 Push，避免旅客收到兩次）。只有 `replied`、`pushed` 才把顯示的團存成「最近看過的團」。
 - `search_history`、`chat_logs` 的 `user_id` 參照 `line_users`，刪除使用者時一起刪除（旅客要求刪資料時只刪一筆）；Worker 收到訊息先建立 `line_users`。
 
 保存期限待業主確認（M4 加清除排程）。
