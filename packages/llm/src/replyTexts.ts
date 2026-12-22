@@ -31,3 +31,9 @@ export const FALLBACK_TEXT = '這個問題建議由專人確認，請輸入『�
 
 export const SAMPLE_DATA_LABEL = '（範例資料）'
 export const SAMPLE_CONTENT_LABEL = '（範例內容）'
+
+// 每人每天的 AI 回覆次數用完時
+export const DAILY_LIMIT_TEXT = '今天的線上詢問次數已達上限，可輸入『真人客服』或明天再試。'
+
+// Claude API 出錯、逾時或系統錯誤，還沒回覆旅客時
+export const BUSY_TEXT = '系統忙碌中，請稍後再試。'

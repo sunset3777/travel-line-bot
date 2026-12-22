@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@line/bot-sdk": "^11.4.0",
+    "@travel/core": "workspace:*",
+    "@travel/llm": "workspace:*",
     "express": "^5.2.1",
     "zod": "^4.3.6"
   },
