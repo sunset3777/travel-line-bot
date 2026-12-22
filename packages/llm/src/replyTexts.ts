@@ -7,8 +7,16 @@ export const DISCLAIMER_GENERAL =
 // 免責文字 B：介紹行程、行程細節的結尾
 export const DISCLAIMER_PRICE = '價格與名額以報名時為準。'
 
-// 免責文字 C：歡迎訊息（M3 ③ 接到 Bot 的歡迎訊息）
-export const DISCLAIMER_WELCOME = '本帳號由 AI 協助回覆，內容僅供參考，報名細節以專人確認為準。'
+// 加好友時的兩則訊息：先說怎麼用，再說試用須知
+export const WELCOME_TEXT = '歡迎加入！可以直接打字問我行程或旅遊問題，例如「1 月有日本團嗎？」。'
+
+// 免責文字 C：試用須知。旅客開始打字前要先知道的事；換成真實行程、開放報名時要改寫
+export const TRIAL_NOTICE = [
+  '使用前請先看一下：',
+  '・目前是試用版，行程、價格和名額都是範例，不能真的報名。',
+  '・回覆由 AI 產生，可能會有錯，內容僅供參考。',
+  '・對話會保存，並用 AI 分析來改善回答。請不要輸入姓名、電話、身分證或護照號碼等個人資料。',
+].join('\n')
 
 export const OFF_TOPIC_TEXT =
   '我是旅行社的行程小幫手，只能回答行程和報名相關問題喔，其他問題可以輸入『真人客服』。'
