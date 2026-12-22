@@ -3,6 +3,7 @@ import {
   collectKnownNumbers,
   extractNumbers,
   messageMentionsToolPrice,
+  messagePricesAreReal,
   messageNumbersAreKnown,
   parseChineseNumber,
 } from './numberCheck.js'
@@ -106,6 +107,48 @@ describe('collectKnownNumbers', () => {
       details: [],
     })
     expect(knownNumbers.has(5)).toBe(true)
+  })
+})
+
+describe('messagePricesAreReal', () => {
+  // 找到 1 團、沒查細節：1 和 0 都是「已知數字」，但都不是價格
+  const toolResults = {
+    tours: [
+      makeTourSummary({
+        id: 'swiss',
+        priceFrom: 129900,
+        nextDeparture: { id: 'd1', departDate: '2027-01-14', price: 139900, seatsLeft: 3 },
+      }),
+    ],
+    details: [],
+  }
+
+  it.each([
+    '瑞士團只要 0 元',
+    '瑞士團只要０元',
+    '瑞士團只要零元',
+    '瑞士團只要 NT$ 0',
+    '瑞士團只要 $1',
+    '瑞士團只要 1 塊',
+    '現在只要 3 元', // 3 是剩餘名額
+    '團費 2027 元', // 2027 是出發年份
+    '原價 139,900 元，現在 0 元',
+  ])('擋下不是真實價格的金額：%s', (message) => {
+    expect(messagePricesAreReal(message, toolResults)).toBe(false)
+  })
+
+  it.each([
+    '最近一梯 139,900 元',
+    '其他梯次 NT$ 129,900 起',
+    '瑞士團十三萬九千九百元',
+    '找到 1 團，剩 3 位', // 沒有金額
+  ])('放行真實價格或沒有金額：%s', (message) => {
+    expect(messagePricesAreReal(message, toolResults)).toBe(true)
+  })
+
+  it('行程細節裡各梯次的價格也算真實價格', () => {
+    const details = [makeTourDetail({ id: 'nordic' })]
+    expect(messagePricesAreReal('這團 159,900 元', { tours: [], details })).toBe(true)
   })
 })
 

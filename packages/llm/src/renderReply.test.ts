@@ -68,6 +68,18 @@ describe('renderReply：search_tours', () => {
     })
   })
 
+  it('message 寫「0 元」：丟掉 message，只送卡片（回歸測試：0 曾被當成「查到 0 筆細節」而放行）', () => {
+    const result = renderReply(
+      input(
+        { intent: 'search_tours', message: '北歐團只要 0 元', tourIds: ['t1'] },
+        { toolResults: { tours, details: [] } },
+      ),
+    )
+    expect(result.messageDropped).toBe(true)
+    expect(result.text).not.toContain('0 元')
+    expect(result.text).toContain('NT$ 159,900')
+  })
+
   it('最近一梯不是最便宜的：價格寫最近一梯自己的，另起一行寫其他梯次最低價（實測：12/24 那梯 139,900 卻顯示 129,900 起）', () => {
     const swissTour = makeTourSummary({
       id: 'swiss',

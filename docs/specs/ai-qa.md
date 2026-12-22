@@ -137,7 +137,7 @@ type AssistantReply = {
 - B（`search_tours`、`tour_detail` 結尾）：「價格與名額以報名時為準。」
 - C（歡迎訊息，M1 已有歡迎訊息，M3 補上）：「本帳號由 AI 協助回覆，內容僅供參考，報名細節以專人確認為準。」
 
-**數字檢查**：`search_tours`、`tour_detail`、`clarify` 的 `message` 裡若出現數字（含國字數字），每個數字都必須出現在本輪工具結果中；否則丟掉 `message`，只送程式組的內容。`general_travel` 的 `message` 不得出現本輪工具結果中的價格，也不得出現任何金額（「數字＋元／塊」或 `NT$`，含國字；先把全形轉半形再檢查，例如「０元」「ＮＴ＄０」），否則改送「建議由專人確認」。`tour_detail` 的 `tourIds` 必須有本輪 `get_tour_detail` 查到的團，否則視為格式錯誤（`missing_tour_detail`）。
+**數字檢查**：`search_tours`、`tour_detail`、`clarify` 的 `message` 裡若出現數字（含國字數字），每個數字都必須出現在本輪工具結果中；否則丟掉 `message`，只送程式組的內容。其中的金額（「數字＋元／塊」或 `$` 後面的數字，含國字、全形）還必須是本輪查到的真實價格：查到幾團、剩幾位、年份雖然也在工具結果裡，但不能當價格（例：「只要 0 元」「只要 1 元」要丟掉）。`general_travel` 的 `message` 不得出現本輪工具結果中的價格，也不得出現任何金額（「數字＋元／塊」或 `NT$`，含國字；先把全形轉半形再檢查，例如「０元」「ＮＴ＄０」），否則改送「建議由專人確認」。`tour_detail` 的 `tourIds` 必須有本輪 `get_tour_detail` 查到的團，否則視為格式錯誤（`missing_tour_detail`）。
 
 上面所有價格、日期、名額都來自本輪 `packages/core` 查詢結果，不來自記憶。
 
