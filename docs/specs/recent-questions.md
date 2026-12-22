@@ -54,11 +54,13 @@ pnpm questions --days 1 --limit 20
 自動執行用 Windows 工作排程器，每天 19:20 跑（每日回報是 19:37）。在專案根目錄用 PowerShell 登記一次：
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c if not exist exports mkdir exports & pnpm questions:export > exports\export.log 2>&1" -WorkingDirectory (Get-Location).Path
+$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c mkdir exports 2>nul & pnpm questions:export > exports\export.log 2>&1" -WorkingDirectory (Get-Location).Path
 $trigger = New-ScheduledTaskTrigger -Daily -At "19:20"
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName "travel-line-bot questions export" -Action $action -Trigger $trigger -Settings $settings
 ```
+
+`mkdir exports 2>nul`：資料夾已存在時忽略錯誤。不能寫成 `if not exist exports mkdir exports & pnpm …`，因為 cmd 會把 `&` 後面也算進 `if`，第二天起就不會匯出。
 
 `-StartWhenAvailable`：19:20 時電腦沒開，開機後會補跑。要登入 Windows，而且 Docker 要開著。結果看 `exports/export.log`。取消：`Unregister-ScheduledTask -TaskName "travel-line-bot questions export"`。
 
