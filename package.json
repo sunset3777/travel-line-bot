@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "turbo run dev",
+    "live": "pnpm --filter @travel/bot live",
     "tunnel": "pnpm --filter @travel/bot tunnel",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
