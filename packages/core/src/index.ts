@@ -5,6 +5,8 @@ export {
   createChatStore,
   type BotReply,
   type ChatStore,
+  type RecentMessage,
+  type RecentSearch,
   type UserMessage,
 } from './chat/chatStore.js'
 export type { RecentTour, ToolCallLog } from './db/schema.js'
