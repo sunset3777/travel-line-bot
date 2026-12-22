@@ -1,4 +1,4 @@
-// pnpm live：啟動 Webhook 與 Worker，並在 main 有新版本時自動更新。
+// pnpm live：啟動 Webhook、Worker 與 Tunnel，並在 main 有新版本時自動更新。
 // 規格：docs/specs/auto-update.md
 import { exec } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -75,7 +75,22 @@ const botProcesses = [
     log,
   }),
 ]
-const stopAll = () => Promise.all(botProcesses.map((botProcess) => botProcess.stop()))
+// Tunnel 不跟著更新重開：重開會換網址，中間會漏收訊息
+const tunnelProcess = createBotProcess({
+  name: 'Tunnel',
+  scriptPath: 'src/devtools/tunnel.ts',
+  scriptArguments: ['--exit-when-broken'],
+  workingDirectory: botDirectory,
+  // devtools 不編譯進 dist，所以用 tsx 直接跑
+  nodeArguments: ['--import', 'tsx'],
+  // 新網址的 DNS 要一段時間才生效，還會重試
+  readyTimeoutMs: 90_000,
+  // 太常申請新的快速 Tunnel 會被 Cloudflare 擋
+  crashRestartDelayMs: 60_000,
+  log,
+})
+const stopAll = () =>
+  Promise.all([...botProcesses, tunnelProcess].map((botProcess) => botProcess.stop()))
 const startAll = () => Promise.all(botProcesses.map((botProcess) => botProcess.start()))
 
 // 各自重開，不互相等：Worker 收尾最多要 30 秒，Webhook 不能跟著停那麼久，不然會漏收訊息。
@@ -101,6 +116,8 @@ let state: UpdateState = {
   failedCommit: null,
 }
 await startAll().catch((error: unknown) => log('啟動失敗，會持續重試', error))
+// 等 Webhook 啟動後才開 Tunnel（LINE 會馬上打 /webhook 驗證）；不等它完成，更新檢查照常進行
+void tunnelProcess.start().catch((error: unknown) => log('Tunnel 還沒準備好，會持續重試', error))
 log(`目前版本 ${state.currentCommit.slice(0, 7)}，每 ${CHECK_INTERVAL_MS / 60_000} 分鐘檢查一次`)
 
 while (true) {
