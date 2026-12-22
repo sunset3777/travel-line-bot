@@ -9,6 +9,7 @@ import {
   type ReplyCheckFailure,
   type ReplyIntent,
 } from './assistantReply.js'
+import type { PastSearch } from './chatMemory.js'
 import { buildFaqIdByCode } from './faqCodes.js'
 import { renderReply, type RecentTour } from './renderReply.js'
 import { FALLBACK_TEXT } from './replyTexts.js'
@@ -46,10 +47,12 @@ export type AnswerInput = {
   session: ToolSession
   // 旅客這則訊息（已遮罩個資）
   userText: string
-  // 對話記憶（PR ④ 組），放在這則訊息前面
+  // 之前的對話（buildHistory 組），放在這則訊息前面
   history: Anthropic.MessageParam[]
   faqs: Faq[]
   recentTours: RecentTour[]
+  // 最近的搜尋條件，新的在前
+  recentSearches: PastSearch[]
   today: string
   isBusinessHours: boolean
 }

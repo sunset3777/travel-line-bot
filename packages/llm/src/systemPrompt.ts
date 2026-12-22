@@ -1,10 +1,11 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import type { Faq } from '@travel/core'
+import { describeMemory, type MemoryInput } from './chatMemory.js'
 import { faqCode } from './faqCodes.js'
 
 // System Prompt 分兩段：
 // 1. 固定內容（身分、規則、FAQ 清單）：每則訊息都一樣 → 設 prompt caching，第二次起便宜又快
-// 2. 會變的內容（今天日期、是否上班時間）：放在快取點之後，改了也不會讓前面的快取失效
+// 2. 會變的內容（今天日期、是否上班時間、這位旅客的對話記憶）：放在快取點之後，改了也不會讓前面的快取失效
 // 快取是「前綴完全相同」才命中，所以固定內容裡不能出現日期、時間這類每次不同的字
 
 const RULES = `你是「旅行社」LINE 官方帳號的行程小幫手。
@@ -27,10 +28,16 @@ const RULES = `你是「旅行社」LINE 官方帳號的行程小幫手。
 8. FAQ 能回答的問題用 intent faq 並填 faqId（清單最前面的編號，例如 F3），message 留空字串（系統會顯示 FAQ 原文）。
 9. message 用繁體中文，口氣親切簡短：general_travel 200 字內，其他 100 字內。
 
+## 接續前面的對話
+- 只回答旅客最後一則訊息，前面的對話用來理解他在說什麼。
+- 旅客說「第二團」「剛剛那團」時，對照前面最近一次列出的行程編號找到團名，再用「最近看過的團」裡同名的 id 呼叫 get_tour_detail；那裡沒有這一團就先用 search_tours 找。能對到唯一一團就直接查，不要再反問。
+- 旅客只補條件（「那 2 月呢？」「便宜一點的」）時，沿用上一次的搜尋條件，只改他提到的，重新 search_tours。旅客換了話題就不要沿用。
+- 前面的對話不含價格、日期、名額，而且可能已經變了：每次都要重新用工具查，不可以說「剛剛說過」就不查。
+
 ## 最後回覆
 用指定的 JSON 格式回覆：intent、message、tourIds（沒有就給空陣列）、faqId（intent 是 faq 才填）。`
 
-export type SystemPromptInput = {
+export type SystemPromptInput = MemoryInput & {
   faqs: Faq[]
   // 台北今天（YYYY-MM-DD）
   today: string
@@ -49,6 +56,6 @@ export function buildSystemPrompt(input: SystemPromptInput): Anthropic.TextBlock
 
   return [
     { type: 'text', text: fixedText, cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: contextText },
+    { type: 'text', text: [contextText, describeMemory(input)].filter(Boolean).join('\n\n') },
   ]
 }
