@@ -18,6 +18,7 @@ export {
 } from './renderReply.js'
 export * from './replyTexts.js'
 export { resolveMonthCandidates } from './monthRule.js'
+export { isValidTaiwanId, maskPii } from './maskPii.js'
 export {
   createToolSession,
   toolDefinitions,
