@@ -170,18 +170,29 @@ async function askWithDeadline(
   if (remainingMs <= 0) return { ok: false, failure: 'timeout' }
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), remainingMs)
+  const asking: Promise<AskOutcome> = deps
+    .askAssistant({ ...request, userId: job.userId, signal: controller.signal })
+    .then(
+      (result) => ({ ok: true as const, result }),
+      (error: unknown) => {
+        // Claude API 出錯（網路、額度、被取消）都回忙碌；原因記 log
+        deps.log('Claude 呼叫失敗', { webhookEventId: job.webhookEventId, error })
+        return { ok: false as const, failure: 'model_error' as const }
+      },
+    )
+
+  // 時間到就直接結束等待（Codex review）：取消訊號只有 Claude 請求會理會，
+  // 卡住的若是資料庫查詢，光送取消訊號不會停。晚到的答案會被丟掉，不會送給旅客
+  let timer: NodeJS.Timeout | undefined
+  const deadline = new Promise<AskOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      resolve({ ok: false, failure: 'timeout' })
+    }, remainingMs)
+  })
+
   try {
-    const result = await deps.askAssistant({
-      ...request,
-      userId: job.userId,
-      signal: controller.signal,
-    })
-    return { ok: true, result }
-  } catch (error) {
-    // Claude API 出錯（網路、額度、被 abort）都回忙碌；原因記 log
-    deps.log('Claude 呼叫失敗', { webhookEventId: job.webhookEventId, error })
-    return { ok: false, failure: controller.signal.aborted ? 'timeout' : 'model_error' }
+    return await Promise.race([asking, deadline])
   } finally {
     clearTimeout(timer)
   }

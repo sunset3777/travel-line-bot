@@ -207,6 +207,26 @@ describe('handleAiJob：逾時與錯誤', () => {
     }
   })
 
+  it('卡住的不是 Claude（不理會取消訊號）：時間到也回忙碌，晚到的答案不送', async () => {
+    vi.useFakeTimers()
+    try {
+      const deps = createDeps({ elapsedMs: 5000 })
+      // 例如資料庫查詢卡住：收到取消訊號也不會停，25 秒後才回來
+      deps.askAssistant.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(assistantResult()), 25000)),
+      )
+      const handling = handleAiJob(job, deps)
+      await vi.advanceTimersByTimeAsync(15000)
+
+      expect(await handling).toEqual({ status: 'busy', replyStatus: 'replied' })
+      expect(deps.line.reply).toHaveBeenCalledTimes(1)
+      expect(deps.line.reply.mock.calls[0]?.[1]).toContain('忙碌')
+      expect(recordedBotReply(deps)).toMatchObject({ failure: 'timeout' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('Claude API 出錯：回忙碌，記 model_error', async () => {
     const deps = createDeps()
     deps.askAssistant.mockRejectedValue(new Error('overloaded'))
