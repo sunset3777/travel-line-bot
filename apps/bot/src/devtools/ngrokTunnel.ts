@@ -1,6 +1,8 @@
 import ngrok from '@ngrok/ngrok'
 import type { OpenTunnel } from './openTunnel.js'
 
+const KEEP_ALIVE_INTERVAL_MS = 60 * 60_000
+
 type NgrokListener = { url: () => string | null; close: () => Promise<void> }
 
 export type NgrokForward = (config: {
@@ -33,5 +35,15 @@ export async function openNgrokTunnel(options: {
 
   const url = listener.url()
   if (!url) throw new Error('ngrok 沒有回傳網址')
-  return { url, close: () => listener.close() }
+
+  // ngrok 的連線在原生套件裡，Node 看不到，會以為沒事可做而結束程式，Tunnel 也跟著斷。
+  // 留一個計時器讓程式持續執行，關閉時清掉
+  const keepAliveTimer = setInterval(() => undefined, KEEP_ALIVE_INTERVAL_MS)
+  return {
+    url,
+    close: async () => {
+      clearInterval(keepAliveTimer)
+      await listener.close()
+    },
+  }
 }

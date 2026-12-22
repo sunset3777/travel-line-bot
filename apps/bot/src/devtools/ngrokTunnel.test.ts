@@ -36,6 +36,24 @@ describe('openNgrokTunnel', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
+  it('開著的時候要讓程式持續執行，關掉後才放手（ngrok 的連線不會讓 Node 保持執行）', async () => {
+    vi.useFakeTimers()
+    try {
+      const { forward } = createForward()
+      const tunnel = await openNgrokTunnel({
+        authtoken: AUTHTOKEN,
+        port: 3000,
+        log: vi.fn(),
+        forward,
+      })
+      expect(vi.getTimerCount()).toBe(1)
+      await tunnel.close()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('斷線和重新連上時留下紀錄', async () => {
     const { forward } = createForward()
     const log = vi.fn()
