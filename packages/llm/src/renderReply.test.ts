@@ -49,7 +49,7 @@ describe('renderReply：search_tours', () => {
     expect(rendered.text.split('北海道雪祭').length - 1).toBe(1)
   })
 
-  it('message＋每團一段（照 AI 給的順序）＋免責文字 B', () => {
+  it('message＋每團一段（依最近一梯出發日由近到遠，不照 AI 給的順序）＋免責文字 B', () => {
     const result = renderReply(
       input(
         { intent: 'search_tours', message: '幫你找到 2 團', tourIds: ['t2', 't1'] },
@@ -59,16 +59,43 @@ describe('renderReply：search_tours', () => {
     expect(result).toEqual({
       text: [
         '幫你找到 2 團',
-        '北海道雪祭（5 天）（範例資料）\n2027 年 2 月出發｜NT$ 45,900 起\n最近一梯 2027/2/3，剩 2 位',
         '北歐極光（10 天）\n2027 年 1 月出發｜NT$ 159,900 起\n最近一梯 2027/1/18，剩 6 位',
+        '北海道雪祭（5 天）（範例資料）\n2027 年 2 月出發｜NT$ 45,900 起\n最近一梯 2027/2/3，剩 2 位',
         DISCLAIMER_PRICE,
       ].join('\n\n'),
       messageDropped: false,
-      shownTourIds: ['t2', 't1'],
+      shownTourIds: ['t1', 't2'],
     })
   })
 
-  it('超過 5 團：只顯示前 5 團，後面提示還有幾團', () => {
+  it('超過 5 團：先依出發日排序再取前 5 團（最快出發的優先顯示）', () => {
+    const dates = [
+      '2027-03-01',
+      '2027-01-26',
+      '2027-02-10',
+      '2027-01-03',
+      '2027-04-01',
+      '2027-01-10',
+    ]
+    const datedTours = dates.map((departDate, index) =>
+      makeTourSummary({
+        id: `d${index + 1}`,
+        name: `行程${index + 1}`,
+        nextDeparture: { id: `dep${index + 1}`, departDate, seatsLeft: 3 },
+      }),
+    )
+    const result = renderReply(
+      input(
+        { intent: 'search_tours', message: '', tourIds: datedTours.map((tour) => tour.id) },
+        { toolResults: { tours: datedTours, details: [] } },
+      ),
+    )
+    // 1/3、1/10、1/26、2/10、3/1；4/1 那團排第 6，被省略
+    expect(result.shownTourIds).toEqual(['d4', 'd6', 'd2', 'd3', 'd1'])
+    expect(result.text).toContain(moreToursHint(1))
+  })
+
+  it('超過 5 團：只顯示前 5 團，後面提示還有幾團（出發日相同時照 AI 的順序）', () => {
     const manyTours = Array.from({ length: 7 }, (_, index) =>
       makeTourSummary({ id: `m${index + 1}`, name: `行程${index + 1}` }),
     )
