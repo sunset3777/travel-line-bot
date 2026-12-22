@@ -1,6 +1,6 @@
 import { HTTPFetchError } from '@line/bot-sdk'
 import { describe, expect, it, vi } from 'vitest'
-import { createLineMessaging, type LineClient } from './lineMessaging.js'
+import { createLineMessaging, TOO_LONG_TEXT, type LineClient } from './lineMessaging.js'
 
 function lineError(status: number, body: string) {
   return new HTTPFetchError('LINE API 錯誤', {
@@ -43,6 +43,41 @@ describe('createLineMessaging', () => {
     client.replyMessage.mockRejectedValue(lineError(500, '{"message":"Internal error"}'))
 
     await expect(createLineMessaging(client).reply('token-1', '您好')).rejects.toThrow()
+  })
+
+  it('超過 LINE 單則上限 5000 字：切成多則一起送（Codex review）', async () => {
+    const client = createClient()
+    const text = 'a'.repeat(5000) + 'b'.repeat(10)
+    await createLineMessaging(client).reply('token-1', text)
+
+    expect(client.replyMessage).toHaveBeenCalledWith({
+      replyToken: 'token-1',
+      messages: [
+        { type: 'text', text: 'a'.repeat(5000) },
+        { type: 'text', text: 'b'.repeat(10) },
+      ],
+    })
+  })
+
+  it('切段不會把 emoji 切成兩半', async () => {
+    const client = createClient()
+    // 每個 😀 佔 2 個 UTF-16 單位：4999 個 a 之後放不下，要整個移到下一則
+    await createLineMessaging(client).push('U1', 'a'.repeat(4999) + '😀')
+
+    const messages = client.pushMessage.mock.calls[0]?.[0].messages
+    expect(messages).toEqual([
+      { type: 'text', text: 'a'.repeat(4999) },
+      { type: 'text', text: '😀' },
+    ])
+  })
+
+  it('超過 5 則（LINE 一次最多 5 則）：最後一則改成提示，不會整個送不出去', async () => {
+    const client = createClient()
+    await createLineMessaging(client).reply('token-1', 'a'.repeat(5000 * 6))
+
+    const messages = client.replyMessage.mock.calls[0]?.[0].messages ?? []
+    expect(messages).toHaveLength(5)
+    expect(messages[4]).toEqual({ type: 'text', text: TOO_LONG_TEXT })
   })
 
   it('Push 送文字給指定使用者', async () => {
