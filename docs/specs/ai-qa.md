@@ -159,6 +159,10 @@ type AssistantReply = {
 - 送 Claude、寫 `chat_logs`、組記憶，全部用遮罩版。原文只在 LINE 官方帳號後台。
 - LINE 顯示名稱不送 Claude。姓名不遮（已知風險）。
 - 測試：正例、反例各 ≥ 10（反例：價格 `89900`、團號、日期 `2026-12-05` 不可被遮）。
+- 比對時全形英數先轉半形（一個字換一個字，長度不變），但只替換個資本身，其他全形字原樣保留。
+- 身分證第二碼接受 1、2（本國人）與 8、9（新式居留證）。
+- 已知不遮（之後真的遇到再加）：`+886 912…` 國際格式、市話、LINE ID、地址、姓名。
+- 寧可多遮：「護照」20 字內的 8 碼日期（例 `20261205`）也會被當成護照號碼遮掉。
 
 ## 次數上限
 
@@ -256,10 +260,10 @@ type AssistantReply = {
 1. `feat/llm-tools`：`packages/llm` 工具、月份規則、回覆格式與組字、System Prompt（mock 測試）
 2. `feat/llm-eval`：`pnpm eval` 骨架與題目初稿
 3. `feat/chat-tables`：`line_users`、`search_history`、`chat_logs` migration（含 failure、message_dropped、tool_calls）與測試（2026-12-17 從 ④ 提前，③ 要用）
-4. `feat/bot-queue`：BullMQ 佇列、`handleAiJob`、去重、逾時、輸入中動畫、Reply／Push、次數上限、轉真人寫入、最近看過的團
+4. `feat/bot-queue`：BullMQ 佇列、`handleAiJob`、去重、逾時、輸入中動畫、Reply／Push、次數上限、轉真人寫入、最近看過的團、呼叫 `maskPii`（遮罩後才寫 chat_logs、送 Claude）
 5. `feat/bot-menu`：按鈕版查行程＋FAQ（不用 AI；規格 docs/specs/bot-menu.md），排在 bot-queue 之後
 6. `feat/chat-memory`：組對話記憶
-7. `feat/pii-mask`：`maskPii` 並接上 Worker（給白名單以外的人試用前完成）
+7. `feat/pii-mask`：`maskPii` 純函式與測試（2026-12-22 提前到 bot-queue 之前；Worker 還沒建，所以「接上 Worker」併入 `feat/bot-queue`：Worker 第 2 步就用 `maskPii`）
 
 ## 待確認
 
