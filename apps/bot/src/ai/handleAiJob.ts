@@ -70,28 +70,35 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
   const startedAt = deps.now()
   const userText = maskPii(job.text)
 
-  // 1. 寫入旅客訊息；同一個 LINE 事件已經處理過（重送）就停在這裡，不會重複呼叫 Claude、重複回覆
-  const userMessageId = await chatStore.recordUserMessage({
-    userId: job.userId,
-    webhookEventId: job.webhookEventId,
-    textMasked: userText,
-  })
-  if (userMessageId === null) return { status: 'duplicate' }
-
-  const recordReply = (
-    text: string,
-    replyStatus: ReplyStatus,
-    details: Partial<Parameters<AiJobDependencies['chatStore']['recordBotReply']>[0]> = {},
-  ) =>
-    chatStore.recordBotReply({
-      userId: job.userId,
-      inReplyToId: userMessageId,
-      textMasked: maskPii(text),
-      replyStatus,
-      ...details,
-    })
+  // 有沒有試著回覆過旅客。replyToken 只能用一次：回覆過之後就算後面寫紀錄失敗，也不能再送「系統忙碌中」
+  let hasTriedToReply = false
+  const reply = (text: string) => {
+    hasTriedToReply = true
+    return deliver(job, text, deps)
+  }
 
   try {
+    // 1. 寫入旅客訊息；同一個 LINE 事件已經處理過（重送）就停在這裡，不會重複呼叫 Claude、重複回覆
+    const userMessageId = await chatStore.recordUserMessage({
+      userId: job.userId,
+      webhookEventId: job.webhookEventId,
+      textMasked: userText,
+    })
+    if (userMessageId === null) return { status: 'duplicate' }
+
+    const recordReply = (
+      text: string,
+      replyStatus: ReplyStatus,
+      details: Partial<Parameters<AiJobDependencies['chatStore']['recordBotReply']>[0]> = {},
+    ) =>
+      chatStore.recordBotReply({
+        userId: job.userId,
+        inReplyToId: userMessageId,
+        textMasked: maskPii(text),
+        replyStatus,
+        ...details,
+      })
+
     // 2. 次數上限（off_topic 也算一次）
     const isWithinLimit = await chatStore.reserveDailyReply(
       job.userId,
@@ -99,7 +106,7 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
       config.dailyLimitPerUser,
     )
     if (!isWithinLimit) {
-      const replyStatus = await deliver(job, DAILY_LIMIT_TEXT, deps)
+      const replyStatus = await reply(DAILY_LIMIT_TEXT)
       await recordReply(DAILY_LIMIT_TEXT, replyStatus, { failure: 'daily_limit' })
       return { status: 'daily_limit', replyStatus }
     }
@@ -108,7 +115,7 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
     const recentTours = await chatStore.listRecentTours(job.userId, startedAt)
     const answer = await askWithDeadline(job, deps, { userText, recentTours, now: startedAt })
     if (answer.ok === false) {
-      const replyStatus = await deliver(job, BUSY_TEXT, deps)
+      const replyStatus = await reply(BUSY_TEXT)
       await recordReply(BUSY_TEXT, replyStatus, { model: config.model, failure: answer.failure })
       return { status: 'busy', replyStatus }
     }
@@ -121,7 +128,7 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
     }
 
     // 5. 回覆旅客
-    const replyStatus = await deliver(job, result.text, deps)
+    const replyStatus = await reply(result.text)
     // 旅客真的收到了，才算「看過」這些團
     const isDelivered = replyStatus === 'replied' || replyStatus === 'pushed'
     if (isDelivered && result.shownTours.length > 0) {
@@ -143,9 +150,9 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
     })
     return { status: 'answered', replyStatus }
   } catch (error) {
-    // 資料庫等其他錯誤：旅客訊息已經記下，盡量回一句忙碌，再把錯誤丟給 Worker 記錄
+    // 資料庫等其他錯誤：還沒回覆過才補一句忙碌（已回覆就只記錄），再把錯誤丟給 Worker
     deps.log('AI 問答處理失敗', { webhookEventId: job.webhookEventId, error })
-    await deliver(job, BUSY_TEXT, deps).catch(() => undefined)
+    if (!hasTriedToReply) await deliver(job, BUSY_TEXT, deps).catch(() => undefined)
     throw error
   }
 }

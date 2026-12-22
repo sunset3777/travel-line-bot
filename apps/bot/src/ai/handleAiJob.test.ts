@@ -215,6 +215,33 @@ describe('handleAiJob：逾時與錯誤', () => {
     expect(recordedBotReply(deps)).toMatchObject({ failure: 'model_error' })
   })
 
+  it('第一步寫入旅客訊息就失敗：也回忙碌，再把錯誤丟出去', async () => {
+    const deps = createDeps()
+    deps.chatStore.recordUserMessage.mockRejectedValue(new Error('db down'))
+
+    await expect(handleAiJob(job, deps)).rejects.toThrow('db down')
+    expect(deps.line.reply).toHaveBeenCalledTimes(1)
+    expect(deps.line.reply.mock.calls[0]?.[1]).toContain('忙碌')
+  })
+
+  it('已經回覆過，之後寫紀錄失敗：不再送忙碌訊息（旅客不會收到兩則）', async () => {
+    const deps = createDeps({ pushAllowlist: ['U-guest'] })
+    deps.chatStore.recordBotReply.mockRejectedValue(new Error('db down'))
+
+    await expect(handleAiJob(job, deps)).rejects.toThrow('db down')
+    expect(deps.line.reply).toHaveBeenCalledTimes(1)
+    expect(deps.line.push).not.toHaveBeenCalled()
+  })
+
+  it('次數用完的回覆送出後寫紀錄失敗：也不再送忙碌訊息', async () => {
+    const deps = createDeps()
+    deps.chatStore.reserveDailyReply.mockResolvedValue(false)
+    deps.chatStore.recordBotReply.mockRejectedValue(new Error('db down'))
+
+    await expect(handleAiJob(job, deps)).rejects.toThrow('db down')
+    expect(deps.line.reply).toHaveBeenCalledTimes(1)
+  })
+
   it('資料庫等其他錯誤：盡量回忙碌，再把錯誤丟出去', async () => {
     const deps = createDeps()
     deps.chatStore.reserveDailyReply.mockRejectedValue(new Error('db down'))
