@@ -167,7 +167,7 @@ type AssistantReply = {
 ## 次數上限
 
 - 每人：`line_users.daily_ai_count`＋`daily_count_date`（台北日期），超過回「今天的線上詢問次數已達上限，可輸入『真人客服』或明天再試。」
-- 全站：Redis 計數（key 含台北日期），超過就暫停 AI 問答、回同一段固定文字，並 Push 通知白名單（每天只通知一次）。
+- 全站：Redis 計數（key `ai:global-count:台北日期`，保留 2 天），超過就暫停 AI 問答、回同一段固定文字（`failure` 記 `global_limit`），並 Push 通知白名單（`SET NX` 確保每天只通知一次）。先檢查個人再檢查全站：個人已用完的訊息不佔全站次數。
 - `off_topic` 也計入次數。
 
 ## 資料表（新增，Drizzle migration）
@@ -216,7 +216,7 @@ type AssistantReply = {
 | created_at                                       | timestamptz      |                                                 |
 
 - 旅客訊息一定有 `webhook_event_id`，Bot 回覆一定沒有（資料庫 check 限制）。
-- `failure` 除了 AI 回覆檢查的原因，Worker 另外會寫：`daily_limit`（次數用完）、`timeout`（超過總時限，含排隊）、`model_error`（Claude API 出錯）。
+- `failure` 除了 AI 回覆檢查的原因，Worker 另外會寫：`daily_limit`（個人次數用完）、`global_limit`（全站次數用完）、`timeout`（超過總時限，含排隊）、`model_error`（Claude API 出錯）。
 - `reply_status`：Reply 成功 `replied`；replyToken 失效且在白名單改 Push 成功 `pushed`；失效但不在白名單 `undelivered`；Reply 其他錯誤或 Push 失敗 `failed`（Reply 其他錯誤不改 Push，避免旅客收到兩次）。只有 `replied`、`pushed` 才把顯示的團存成「最近看過的團」。
 - `search_history`、`chat_logs` 的 `user_id` 參照 `line_users`，刪除使用者時一起刪除（旅客要求刪資料時只刪一筆）；Worker 收到訊息先建立 `line_users`。
 
@@ -229,6 +229,8 @@ type AssistantReply = {
 - `attempts: 1`：不自動重試，避免重複呼叫 Claude 與重複回覆。
 - 「已回覆」以 `chat_logs.reply_status` 為準，不靠佇列（`removeOnComplete` 後 jobId 去重會失效）。
 - 逾時：以 `receivedAt + AI_REPLY_TIMEOUT_MS` 為截止時間，Claude 呼叫用 AbortSignal 取消。
+- Webhook：只有一對一聊天的文字訊息進佇列（群組、貼圖、加好友照舊由 `buildReply` 處理，文字不再 echo）。全部排進佇列後才回 200；Redis 出錯回 500，LINE 可依「Webhook 重送」設定重送，已排過的事件靠 jobId 與 chat_logs 去重。
+- 執行：Webhook `pnpm --filter @travel/bot dev`、Worker `pnpm --filter @travel/bot dev:worker`（兩個程序，都要開 Redis）。
 - 「輸入中」動畫：Webhook 收到文字訊息就呼叫 `showLoadingAnimation`（`loadingSeconds` 20，對齊總時限），不 await、失敗只記 log；排隊等待時旅客也看得到反應。bot 送出訊息時動畫自動消失。重複送達的事件可能多顯示一次，可接受。
 - 程式結構：處理流程寫成 `handleAiJob(job, deps)`，資料庫、LINE（reply／push）、`answerMessage`、現在時間都由 `deps` 傳入（依賴注入）；`worker.ts` 只負責從 BullMQ 取工作再呼叫它。單元測試全用假的 deps，不需要 Redis，CI 不用改；BullMQ 那一層在本機實際跑確認。
 
