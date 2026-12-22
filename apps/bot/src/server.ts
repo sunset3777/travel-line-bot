@@ -6,6 +6,7 @@ import { createLineMessaging } from './ai/lineMessaging.js'
 import { loadEnv } from './env.js'
 import { buildReply, getReplyToken } from './handlers/buildReply.js'
 import { toAiJob } from './handlers/toAiJob.js'
+import { createPendingWork, onShutdownRequest, reportReady } from './lifecycle.js'
 import { AI_CHAT_QUEUE, enqueueAiJob } from './queue.js'
 
 const env = loadEnv()
@@ -15,7 +16,11 @@ const client = new messagingApi.MessagingApiClient({
 })
 
 const line = createLineMessaging(client)
-const aiChatQueue = new Queue(AI_CHAT_QUEUE, { connection: new Redis(env.REDIS_URL) })
+const redis = new Redis(env.REDIS_URL)
+const aiChatQueue = new Queue(AI_CHAT_QUEUE, { connection: redis })
+
+// 回 200 之後才送的回覆（加好友等）。LINE 已經收到 200，不會重送，所以關閉前要等它們送完
+const pendingReplies = createPendingWork()
 
 const app = express()
 
@@ -54,7 +59,7 @@ app.post(
 
     // 其他事件（加好友等）照舊直接回覆
     for (const event of events) {
-      if (!toAiJob(event, receivedAt)) void handleEvent(event)
+      if (!toAiJob(event, receivedAt)) pendingReplies.track(handleEvent(event))
     }
   },
 )
@@ -81,6 +86,21 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).send('Internal Server Error')
 })
 
-app.listen(env.PORT, () => {
+const server = app.listen(env.PORT, (error) => {
+  // 例如埠號被佔用：直接結束，不要印出「啟動」卻收不到訊息
+  if (error) throw error
   console.log(`Bot 啟動：http://localhost:${env.PORT}（Webhook 路徑：/webhook）`)
+  reportReady()
 })
+
+// 關閉時不再收新請求，等進行中的請求排進佇列、已開始的回覆送完，再關 Redis
+function shutdown(): void {
+  server.close(() => {
+    void pendingReplies
+      .waitForAll()
+      .then(() => aiChatQueue.close())
+      .then(() => redis.quit())
+      .finally(() => process.exit(0))
+  })
+}
+onShutdownRequest(shutdown)

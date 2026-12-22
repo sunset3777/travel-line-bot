@@ -8,6 +8,7 @@ import { createGlobalLimit } from './ai/globalLimit.js'
 import { handleAiJob, type AiJob, type AiJobDependencies } from './ai/handleAiJob.js'
 import { createLineMessaging } from './ai/lineMessaging.js'
 import { loadWorkerEnv } from './env.js'
+import { onShutdownRequest, reportReady } from './lifecycle.js'
 import { AI_CHAT_QUEUE } from './queue.js'
 
 // Worker 程序：從 BullMQ 取出旅客的文字訊息，交給 handleAiJob。
@@ -69,6 +70,7 @@ worker.on('failed', (job, error) => {
   log('AI 問答失敗', { webhookEventId: job?.id, error })
 })
 
+await worker.waitUntilReady()
 console.log(`AI Worker 啟動：佇列 ${AI_CHAT_QUEUE}，模型 ${env.AI_MODEL}`)
 
 // 關閉時先等手上的工作做完，再關資料庫和 Redis
@@ -78,5 +80,5 @@ async function shutdown(): Promise<void> {
   await closeDatabase()
   process.exit(0)
 }
-process.once('SIGINT', () => void shutdown())
-process.once('SIGTERM', () => void shutdown())
+onShutdownRequest(() => void shutdown())
+reportReady()
