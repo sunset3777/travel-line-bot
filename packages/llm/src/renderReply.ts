@@ -102,6 +102,10 @@ function pickInReplyOrder<T extends { id: string }>(tourIds: string[], items: T[
   return [...new Set(tourIds)].flatMap((tourId) => items.filter((item) => item.id === tourId))
 }
 
+// 團名那一行的樣子，例：'北歐極光（10 天）（範例資料）'，第 1 組是 '北歐極光（10 天）'。
+// 對話記憶用它從舊回覆挑出團名（chatMemory.ts），改 tourTitle 的格式要一起改
+export const TOUR_TITLE_PATTERN = new RegExp(`^(.+（\\d+ 天）)(?:${SAMPLE_DATA_LABEL})?$`)
+
 function tourTitle(tour: { name: string; days: number; isSample: boolean }): string {
   const sampleLabel = tour.isSample ? SAMPLE_DATA_LABEL : ''
   return `${tour.name}（${tour.days} 天）${sampleLabel}`

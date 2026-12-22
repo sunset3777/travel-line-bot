@@ -107,6 +107,7 @@ try {
           history: evalCase.history ?? [],
           faqs,
           recentTours: [],
+          recentSearches: [],
           today: EVAL_TODAY,
           isBusinessHours: true,
         })

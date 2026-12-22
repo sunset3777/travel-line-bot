@@ -43,6 +43,7 @@ function setup(createMessage: CreateMessage) {
     history: [],
     faqs,
     recentTours: [],
+    recentSearches: [],
     today: '2026-12-10',
     isBusinessHours: true,
   }
