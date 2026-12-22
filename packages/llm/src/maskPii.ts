@@ -90,36 +90,34 @@ function toHalfWidthSameLength(text: string): string {
   )
 }
 
-type MatchToReplacement = (match: RegExpMatchArray) => { start: number; end: number } | null
+type MaskedRange = { start: number; end: number; placeholder: string }
+
+/** 一種個資規則：用哪個 regex 找、換成什麼、找到的候選要不要遮 */
+type PiiRule = {
+  pattern: RegExp
+  placeholder: string
+  shouldMask?: (match: RegExpMatchArray) => boolean
+}
 
 /**
- * 在「轉半形後的字串」上比對，但替換「原文」，這樣全形數字也抓得到，
- * 而不是個資的全形字（例如「（ＶＩＰ）」）會原樣保留。
+ * 規則的優先序：Email 最先（帳號裡可能有像手機、身分證的數字，要整個 Email 一起遮），
+ * 再來手機、身分證，最後才是「護照」附近的寬鬆規則。
+ * 範圍重疊時，排前面的規則贏。
  */
-function replaceInOriginal(
-  text: string,
-  pattern: RegExp,
-  placeholder: string,
-  pickRange: MatchToReplacement = matchRange,
-): string {
-  const halfWidth = toHalfWidthSameLength(text)
-  let result = ''
-  let cursor = 0
-
-  for (const match of halfWidth.matchAll(pattern)) {
-    const range = pickRange(match)
-    if (range === null) continue
-    result += text.slice(cursor, range.start) + placeholder
-    cursor = range.end
-  }
-
-  return result + text.slice(cursor)
-}
-
-function matchRange(match: RegExpMatchArray): { start: number; end: number } {
-  const start = match.index ?? 0
-  return { start, end: start + match[0].length }
-}
+const PII_RULES: readonly PiiRule[] = [
+  { pattern: EMAIL, placeholder: PLACEHOLDER.email },
+  { pattern: TAIWAN_MOBILE, placeholder: PLACEHOLDER.phone },
+  {
+    pattern: TAIWAN_ID_CANDIDATE,
+    placeholder: PLACEHOLDER.taiwanId,
+    shouldMask: (match) => isValidTaiwanId(match[0]),
+  },
+  {
+    pattern: PASSPORT_CANDIDATE,
+    placeholder: PLACEHOLDER.passport,
+    shouldMask: (match) => hasPassportKeywordBefore(match),
+  },
+]
 
 /** 號碼前面 20 字以內（不含號碼本身）有沒有「護照」兩個字 */
 function hasPassportKeywordBefore(match: RegExpMatchArray): boolean {
@@ -128,17 +126,38 @@ function hasPassportKeywordBefore(match: RegExpMatchArray): boolean {
   return (match.input ?? '').slice(lookbackStart, start).includes(PASSPORT_KEYWORD)
 }
 
-/** 把訊息裡的手機、Email、身分證、護照號碼換成佔位符，其他文字原樣保留 */
+function overlaps(range: MaskedRange, acceptedRanges: readonly MaskedRange[]): boolean {
+  return acceptedRanges.some((accepted) => range.start < accepted.end && accepted.start < range.end)
+}
+
+/**
+ * 把訊息裡的手機、Email、身分證、護照號碼換成佔位符，其他文字原樣保留。
+ *
+ * 做法分兩步，避免「前一條規則換完，後一條規則的位置和距離就跑掉」：
+ * 1. 每條規則都在「原文轉半形」上找，位置和「護照」距離都用原文算；
+ *    全形數字也抓得到，而不是個資的全形字（例如「（ＶＩＰ）」）原樣保留
+ * 2. 收集完所有範圍後，依起點排序，一次把原文換掉
+ */
 export function maskPii(text: string): string {
-  // 順序：Email 最先（帳號裡可能有像手機、身分證的數字，要整個 Email 一起遮），
-  // 再遮手機、身分證，最後才用「護照」附近的寬鬆規則
-  let masked = replaceInOriginal(text, EMAIL, PLACEHOLDER.email)
-  masked = replaceInOriginal(masked, TAIWAN_MOBILE, PLACEHOLDER.phone)
-  masked = replaceInOriginal(masked, TAIWAN_ID_CANDIDATE, PLACEHOLDER.taiwanId, (match) =>
-    isValidTaiwanId(match[0]) ? matchRange(match) : null,
-  )
-  masked = replaceInOriginal(masked, PASSPORT_CANDIDATE, PLACEHOLDER.passport, (match) =>
-    hasPassportKeywordBefore(match) ? matchRange(match) : null,
-  )
-  return masked
+  const halfWidth = toHalfWidthSameLength(text)
+  const acceptedRanges: MaskedRange[] = []
+
+  for (const rule of PII_RULES) {
+    for (const match of halfWidth.matchAll(rule.pattern)) {
+      if (rule.shouldMask && !rule.shouldMask(match)) continue
+      const start = match.index ?? 0
+      const range = { start, end: start + match[0].length, placeholder: rule.placeholder }
+      if (!overlaps(range, acceptedRanges)) acceptedRanges.push(range)
+    }
+  }
+
+  acceptedRanges.sort((first, second) => first.start - second.start)
+
+  let masked = ''
+  let cursor = 0
+  for (const range of acceptedRanges) {
+    masked += text.slice(cursor, range.start) + range.placeholder
+    cursor = range.end
+  }
+  return masked + text.slice(cursor)
 }
