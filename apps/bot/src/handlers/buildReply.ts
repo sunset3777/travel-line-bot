@@ -11,17 +11,13 @@ export function buildReply(event: webhook.Event): messagingApi.Message[] | null 
     return [
       {
         type: 'text',
-        text: '歡迎加入！目前是測試版，傳任何文字給我，我會原樣回覆。',
+        text: '歡迎加入！可以直接打字問我行程或旅遊問題，例如「1 月有日本團嗎？」。',
       },
     ]
   }
 
-  // 文字訊息：echo（之後會換成查行程、FAQ、AI）
-  if (event.type === 'message' && event.message.type === 'text') {
-    return [{ type: 'text', text: event.message.text }]
-  }
-
-  // 其他事件（貼圖、圖片、postback…）先不處理
+  // 一對一的文字訊息交給 AI（toAiJob → 佇列 → Worker），不會走到這裡
+  // 其他事件（貼圖、圖片、postback、群組訊息…）先不處理
   return null
 }
 

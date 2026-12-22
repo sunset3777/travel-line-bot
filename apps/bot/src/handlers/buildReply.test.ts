@@ -11,7 +11,7 @@ const base = {
 } as const
 
 describe('buildReply', () => {
-  it('文字訊息會原樣回覆', () => {
+  it('文字訊息不在這裡回覆（交給 AI 佇列）', () => {
     const event = {
       ...base,
       type: 'message',
@@ -19,7 +19,7 @@ describe('buildReply', () => {
       message: { type: 'text', id: 'm1', quoteToken: 'q1', text: '有日本團嗎？' },
     } as webhook.Event
 
-    expect(buildReply(event)).toEqual([{ type: 'text', text: '有日本團嗎？' }])
+    expect(buildReply(event)).toBeNull()
   })
 
   it('加好友會收到歡迎訊息', () => {

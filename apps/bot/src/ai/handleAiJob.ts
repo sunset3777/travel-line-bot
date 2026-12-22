@@ -42,6 +42,8 @@ export type AiJobDependencies = {
     | 'saveShownTours'
     | 'recordBotReply'
   >
+  // 全站每日上限（Redis）。today 是台北日期；回傳 false 代表今天全站次數已用完
+  reserveGlobalReply: (today: string) => Promise<boolean>
   askAssistant: (request: AssistantRequest) => Promise<AssistantResult>
   line: {
     reply: (replyToken: string, text: string) => Promise<ReplyOutcome>
@@ -100,14 +102,19 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
       })
 
     // 2. 次數上限（off_topic 也算一次）
+    // 先看個人、再看全站：個人已用完的訊息不佔全站次數
+    const today = todayInTaipei(startedAt)
     const isWithinLimit = await chatStore.reserveDailyReply(
       job.userId,
-      todayInTaipei(startedAt),
+      today,
       config.dailyLimitPerUser,
     )
-    if (!isWithinLimit) {
+    let limitFailure: 'daily_limit' | 'global_limit' | null = null
+    if (!isWithinLimit) limitFailure = 'daily_limit'
+    else if (!(await deps.reserveGlobalReply(today))) limitFailure = 'global_limit'
+    if (limitFailure !== null) {
       const replyStatus = await reply(DAILY_LIMIT_TEXT)
-      await recordReply(DAILY_LIMIT_TEXT, replyStatus, { failure: 'daily_limit' })
+      await recordReply(DAILY_LIMIT_TEXT, replyStatus, { failure: limitFailure })
       return { status: 'daily_limit', replyStatus }
     }
 

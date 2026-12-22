@@ -1,3 +1,4 @@
+import { DAILY_LIMIT_TEXT } from '@travel/llm'
 import { describe, expect, it, vi } from 'vitest'
 import {
   handleAiJob,
@@ -46,6 +47,7 @@ function createDeps(overrides: { pushAllowlist?: string[]; elapsedMs?: number } 
   }
   const deps = {
     chatStore,
+    reserveGlobalReply: vi.fn<AiJobDependencies['reserveGlobalReply']>(async () => true),
     askAssistant: vi.fn<AiJobDependencies['askAssistant']>(async () => assistantResult()),
     line: {
       reply: vi.fn<Line['reply']>(async () => 'sent'),
@@ -145,6 +147,26 @@ describe('handleAiJob：去重與次數上限', () => {
     expect(deps.askAssistant).not.toHaveBeenCalled()
     expect(deps.line.reply.mock.calls[0]?.[1]).toContain('已達上限')
     expect(recordedBotReply(deps)).toMatchObject({ failure: 'daily_limit' })
+  })
+
+  it('全站今天的次數用完：回固定文字，不呼叫 Claude，記 global_limit', async () => {
+    const deps = createDeps()
+    deps.reserveGlobalReply.mockResolvedValue(false)
+    const result = await handleAiJob(job, deps)
+
+    expect(result).toEqual({ status: 'daily_limit', replyStatus: 'replied' })
+    expect(deps.reserveGlobalReply).toHaveBeenCalledWith('2026-12-22')
+    expect(deps.askAssistant).not.toHaveBeenCalled()
+    expect(deps.line.reply).toHaveBeenCalledWith('reply-token', DAILY_LIMIT_TEXT)
+    expect(recordedBotReply(deps)).toMatchObject({ failure: 'global_limit' })
+  })
+
+  it('個人次數已用完：不再算進全站次數', async () => {
+    const deps = createDeps()
+    deps.chatStore.reserveDailyReply.mockResolvedValue(false)
+    await handleAiJob(job, deps)
+
+    expect(deps.reserveGlobalReply).not.toHaveBeenCalled()
   })
 
   it('用台北日期算次數（UTC 還是前一天時）', async () => {
