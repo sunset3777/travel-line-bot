@@ -19,16 +19,15 @@ git worktree add --detach ..\travel-line-bot-live origin/main
 Copy-Item .env ..\travel-line-bot-live\.env
 cd ..\travel-line-bot-live
 pnpm install
-pnpm live      # Webhook＋Worker＋自動更新
-pnpm tunnel    # 另開一個終端機，跟平常一樣
+pnpm live      # Webhook＋Worker＋Tunnel＋自動更新
 ```
 
-`pnpm live` 和 `pnpm dev`、`dev:worker` 不能同時開（埠號衝突、兩個 Worker 搶訊息）。
+`pnpm live` 和 `pnpm dev`、`dev:worker`、`pnpm tunnel` 不能同時開（埠號衝突、兩個 Worker 搶訊息、兩條 Tunnel 互相蓋掉 LINE 的網址）。
 
 ## 行為
 
 1. 啟動時檢查 git：不是 detached HEAD，或有未提交的修改，就停止並說明。這是為了避免在開發資料夾誤跑。
-2. 編譯後啟動 Webhook 與 Worker（跑 `dist`，不用 `tsx watch`）。程式意外結束時，5 秒後重開。
+2. 編譯後啟動 Webhook 與 Worker（跑 `dist`，不用 `tsx watch`）。程式意外結束，或 20 秒內沒有準備好時，關掉並在 5 秒後重開。
 3. 啟動後立刻檢查一次，之後每 2 分鐘 `git fetch origin main`。版本沒變就不做事。網路不通只記 log，下次再試。
 4. 有新版時，依改到的檔案決定要做什麼：
 
@@ -48,8 +47,14 @@ pnpm tunnel    # 另開一個終端機，跟平常一樣
    - 新版啟動失敗：切回原版本、編譯、重開。
    - 失敗的版本不再重試，等 `main` 出現下一個版本。
 
+8. Tunnel（`dev-tunnel.md` 的 `pnpm tunnel`）一起啟動，但更新時不重開，因為重開會換網址。以下情況會在 60 秒後換一條新的，並自動設定到 LINE：
+   - `cloudflared` 結束，或新網址一直設定不成功。
+   - 90 秒內沒有準備好（例如 `cloudflared` 還在跑，卻一直連不上）：先關掉它再換。
+   - 每 5 分鐘請 LINE 測試一次 Webhook，連續失敗 3 次。
+
 ## 已知限制
 
+- Tunnel 沒有斷線但 LINE 連不到時，最久約 15 分鐘才會換新的，期間的訊息收不到。
 - 重開 Webhook 時約有 1 秒收不到訊息。LINE 後台開啟「Webhook 重送」可補回。
 - 退回舊版不會還原 migration。所以 migration 要向下相容（先加欄位，下一版再刪舊欄位）。
 - `pnpm live` 自己的程式更新後，要手動重開才會生效。
@@ -60,4 +65,5 @@ pnpm tunnel    # 另開一個終端機，跟平常一樣
 - `apps/bot/src/lifecycle.ts`：Webhook 與 Worker 共用的「準備好了」與「請收尾」。Windows 沒有真正的 SIGTERM，`kill()` 會直接強制結束，所以改用 Node 的 IPC 訊息通知。
 - `apps/bot/src/devtools/autoUpdate/planUpdate.ts`：改到的檔案 → 要做的動作（純函式）。
 - `apps/bot/src/devtools/autoUpdate/updateOnce.ts`：一次更新的流程，git、指令、重開都由參數傳入，用假的測試成功與各種失敗。
+- `apps/bot/src/devtools/watchTunnel.ts`：連續失敗幾次才換 Tunnel，用假的檢查結果測試。
 - 啟動子程序與真的 git 不寫自動測試，手動驗收。

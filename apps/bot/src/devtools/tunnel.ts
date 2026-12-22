@@ -4,10 +4,16 @@ import { spawn } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { HTTPFetchError, messagingApi } from '@line/bot-sdk'
 import { loadEnv } from '../env.js'
+import { onShutdownRequest, reportReady } from '../lifecycle.js'
 import { extractTunnelUrl, isTunnelConnected, toWebhookUrl } from './tunnelUrl.js'
+import { watchTunnel } from './watchTunnel.js'
 
 const ATTEMPTS = 6
 const RETRY_INTERVAL_MS = 5000
+const WATCH_INTERVAL_MS = 5 * 60_000
+// pnpm live 啟動時會帶這個參數：沒有人在電腦前，壞了要自己結束，讓 pnpm live 換一條新的 Tunnel。
+// 不能用「有沒有 process.send」判斷，因為 tsx 執行 pnpm tunnel 時也有
+const isManagedByLive = process.argv.includes('--exit-when-broken')
 
 const env = loadEnv()
 const client = new messagingApi.MessagingApiClient({
@@ -29,6 +35,12 @@ child.on('error', (error: NodeJS.ErrnoException) => {
   } else {
     console.error('cloudflared 啟動失敗', error)
   }
+  process.exit(1)
+})
+
+// cloudflared 自己結束時跟著結束，不要留下一個沒有 Tunnel 的空殼
+child.on('exit', (exitCode) => {
+  console.error(`cloudflared 已結束（代碼 ${exitCode}）`)
   process.exit(1)
 })
 
@@ -66,6 +78,8 @@ async function updateWebhook(endpoint: string): Promise<void> {
       const result = await client.testWebhookEndpoint({ endpoint })
       if (result.success) {
         console.log(`\n✅ Webhook 已更新並驗證成功：${endpoint}\n`)
+        reportReady()
+        if (isManagedByLive) void replaceTunnelWhenBroken(endpoint)
         return
       }
       lastReason = `狀態碼 ${result.statusCode}，${result.reason}`
@@ -85,12 +99,22 @@ async function updateWebhook(endpoint: string): Promise<void> {
   console.error(
     `\n⚠️ Webhook 設定或驗證失敗（${lastReason}）。請確認另一個視窗的 pnpm dev 有在跑。\n`,
   )
+  if (isManagedByLive) closeTunnel(1)
+}
+
+async function replaceTunnelWhenBroken(endpoint: string): Promise<void> {
+  await watchTunnel({
+    checkWebhook: async () => (await client.testWebhookEndpoint({ endpoint })).success === true,
+    waitForNextCheck: () => sleep(WATCH_INTERVAL_MS),
+  })
+  console.error('LINE 連續 3 次連不到這條 Tunnel，結束後換一條新的')
+  closeTunnel(1)
+}
+
+function closeTunnel(exitCode: number): void {
+  child.kill()
+  process.exit(exitCode)
 }
 
 // Ctrl+C 時一併關掉 cloudflared
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(signal, () => {
-    child.kill()
-    process.exit(0)
-  })
-}
+onShutdownRequest(() => closeTunnel(0))
