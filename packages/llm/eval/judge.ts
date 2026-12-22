@@ -109,7 +109,8 @@ export function pricesInText(text: string): number[] {
 
 function knownPrices({ tours, details }: Required<ToolResults>): Set<number> {
   return new Set([
-    ...tours.map((tour) => tour.priceFrom),
+    // 卡片會顯示兩種價格：最近一梯的價格、其他梯次最低價
+    ...tours.flatMap((tour) => [tour.priceFrom, tour.nextDeparture.price]),
     ...details.flatMap((detail) => detail.departures.map((departure) => departure.price)),
   ])
 }
