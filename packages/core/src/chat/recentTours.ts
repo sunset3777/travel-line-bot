@@ -20,12 +20,14 @@ export function mergeRecentTours(
   now: Date,
 ): RecentTour[] {
   const viewedAt = now.toISOString()
-  const shownTourIds = new Set(shownTours.map((tour) => tour.tourId))
-  const olderTours = keepUnexpiredTours(savedTours, now).filter(
-    (tour) => !shownTourIds.has(tour.tourId),
-  )
-  return [
-    ...shownTours.map(({ tourId, name }) => ({ tourId, name, viewedAt })),
-    ...olderTours,
-  ].slice(0, MAX_RECENT_TOURS)
+  const newTours = shownTours.map(({ tourId, name }) => ({ tourId, name, viewedAt }))
+  // 新的在前：同一團出現兩次（這次顯示的清單本身重複，或以前也看過）時，只留第一次出現的那筆
+  const seenTourIds = new Set<string>()
+  return [...newTours, ...keepUnexpiredTours(savedTours, now)]
+    .filter((tour) => {
+      if (seenTourIds.has(tour.tourId)) return false
+      seenTourIds.add(tour.tourId)
+      return true
+    })
+    .slice(0, MAX_RECENT_TOURS)
 }

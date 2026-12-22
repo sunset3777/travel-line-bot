@@ -26,6 +26,18 @@ describe('mergeRecentTours', () => {
     expect(merged[0]?.viewedAt).toBe(NOW.toISOString())
   })
 
+  it('這次顯示的清單本身有重複：只留一筆，不佔名額', () => {
+    const merged = mergeRecentTours(
+      [viewedTour('b')],
+      [
+        { tourId: 'a', name: '行程 a' },
+        { tourId: 'a', name: '行程 a' },
+      ],
+      NOW,
+    )
+    expect(merged.map((tour) => tour.tourId)).toEqual(['a', 'b'])
+  })
+
   it('最多留 5 團，擠掉最舊的', () => {
     const saved = ['a', 'b', 'c', 'd', 'e'].map((tourId) => viewedTour(tourId))
     const merged = mergeRecentTours(saved, [{ tourId: 'new', name: '新的團' }], NOW)
