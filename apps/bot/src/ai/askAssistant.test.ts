@@ -81,6 +81,8 @@ function setup() {
     userId: 'U-guest',
     userText: '1 月有歐洲團嗎？',
     recentTours: [],
+    recentMessages: [],
+    recentSearches: [],
     now: NOW,
     signal: new AbortController().signal,
   }
@@ -140,6 +142,39 @@ describe('createAskAssistant', () => {
     })
 
     expect(result.text).toContain('1. 北歐極光 10 天')
+  })
+
+  it('把對話記憶交給 Claude：之前的對話放在這則訊息前面，搜尋紀錄和看過的團放進系統提示', async () => {
+    const { deps, askAssistant, request } = setup()
+    await askAssistant({
+      ...request,
+      userText: '那團還有位子嗎？',
+      recentMessages: [
+        { role: 'user', text: '有歐洲團嗎？', intent: null },
+        {
+          role: 'bot',
+          text: '北歐極光 10 天（10 天）\n最近一梯 2027/1/18｜NT$ 159,900｜剩 6 位',
+          intent: 'search_tours',
+        },
+      ],
+      recentTours: [{ tourId: tour.id, name: tour.name, viewedAt: NOW.toISOString() }],
+      // UTC 12/21 16:30 是台北 12/22 00:30：日期要用台北時間
+      recentSearches: [
+        { filter: { area: '歐洲' }, searchedAt: new Date('2026-12-21T16:30:00.000Z') },
+      ],
+    })
+
+    const params = deps.createMessage.mock.calls[0]?.[0]
+    expect(params?.messages).toEqual([
+      { role: 'user', content: '有歐洲團嗎？' },
+      { role: 'assistant', content: '（已顯示這些行程）\n1. 北歐極光 10 天（10 天）' },
+      { role: 'user', content: '那團還有位子嗎？' },
+    ])
+    const systemPrompt = JSON.stringify(params?.system)
+    expect(systemPrompt).toContain(`北歐極光 10 天｜id: ${tour.id}`)
+    expect(systemPrompt).toContain('12/22 歐洲')
+    // 舊價格不能出現在送給 Claude 的任何地方
+    expect(JSON.stringify(params)).not.toContain('159,900')
   })
 
   it('AI 沒介紹任何團：shownTours 是空的', async () => {
