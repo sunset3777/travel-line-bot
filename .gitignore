@@ -10,5 +10,8 @@ coverage/
 .env.*
 !.env.example
 
+# pnpm questions:export 的結果（旅客對話，可能有姓名地址，絕對不能提交）
+exports/
+
 # pnpm eval 的結果（含 AI 回覆，不提交）
 packages/llm/eval/results/

@@ -19,6 +19,7 @@
     "db:migrate": "pnpm --filter @travel/core db:migrate",
     "db:seed": "pnpm --filter @travel/core db:seed",
     "questions": "pnpm --filter @travel/core questions",
+    "questions:export": "pnpm --filter @travel/core questions:export",
     "eval": "pnpm --filter @travel/core build && pnpm --filter @travel/llm eval",
     "lint:fix": "eslint . --fix",
     "format:check": "prettier --check .",
