@@ -3,6 +3,7 @@ import type { TourFilterInput } from '@travel/core'
 import {
   createToolSession,
   NOTHING_FOUND_HINT,
+  TAGS_IGNORED_HINT,
   toolDefinitions,
   type ToolDependencies,
 } from './tools.js'
@@ -114,6 +115,60 @@ describe('search_tours', () => {
     expect(JSON.parse(outcome.content).groups).toEqual([])
     expect(JSON.parse(outcome.content).hint).toBe(NOTHING_FOUND_HINT)
     expect(session.toolResults.searchedYearMonths).toEqual(['2027-01'])
+  })
+
+  it('標籤查不到 → 拿掉標籤、保留其他條件再查一次，並告訴 AI（eval：「瑞士冰河列車」的標籤其實是「景觀列車」）', async () => {
+    const { session, searchTours, recordSearch } = setup()
+    searchTours.mockResolvedValueOnce([])
+
+    const outcome = await session.runTool('search_tours', { country: '瑞士', tags: ['冰河列車'] })
+
+    expect(searchTours).toHaveBeenCalledTimes(2)
+    expect(searchTours).toHaveBeenLastCalledWith({ country: '瑞士' })
+    const body = JSON.parse(outcome.content)
+    expect(body.groups[0].tours[0].id).toBe('t-any')
+    expect(body.hint).toBe(TAGS_IGNORED_HINT)
+    // 放寬後查到的團也要記住，AI 才能介紹、再查細節
+    expect(session.toolResults.tours.map((tour) => tour.id)).toEqual(['t-any'])
+    // 搜尋紀錄存 AI 原本的參數，只寫一次
+    expect(recordSearch).toHaveBeenCalledTimes(1)
+    expect(recordSearch).toHaveBeenCalledWith({ country: '瑞士', tags: ['冰河列車'] })
+  })
+
+  it('標籤查得到 → 不重查，沒有 hint', async () => {
+    const { session, searchTours } = setup()
+
+    const outcome = await session.runTool('search_tours', { tags: ['溫泉'] })
+
+    expect(searchTours).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(outcome.content)).not.toHaveProperty('hint')
+  })
+
+  it('兩個候選年月只要有一個查得到標籤 → 不重查', async () => {
+    const { session, searchTours } = setup({ '2027-12': ['t-dec'] })
+
+    await session.runTool('search_tours', { month: 12, tags: ['溫泉'] })
+
+    expect(searchTours).toHaveBeenCalledTimes(2)
+  })
+
+  it('拿掉標籤還是查不到 → 回「沒有」，月份條件照舊，查過的年月不重複記', async () => {
+    const { session, searchTours } = setup()
+
+    const outcome = await session.runTool('search_tours', { month: 1, tags: ['溫泉'] })
+
+    expect(searchTours).toHaveBeenLastCalledWith({ month: '2027-01' })
+    expect(JSON.parse(outcome.content)).toEqual({ groups: [], hint: NOTHING_FOUND_HINT })
+    expect(session.toolResults.searchedYearMonths).toEqual(['2027-01'])
+  })
+
+  it('空的 tags 等於沒填 → 查不到也不重查', async () => {
+    const { session, searchTours } = setup()
+    searchTours.mockResolvedValueOnce([])
+
+    await session.runTool('search_tours', { country: '南極', tags: [] })
+
+    expect(searchTours).toHaveBeenCalledTimes(1)
   })
 
   it('period next_year：程式換算成明年，查一次整年，組上標 year（實測「明年有哪些歐洲團」）', async () => {
