@@ -8,8 +8,9 @@ const PLACEHOLDER = {
   passport: '[護照]',
 } as const
 
-// 台灣手機：09 開頭共 10 碼，數字之間允許一個空格或 -；前後不能緊貼其他數字（避免遮到更長的數字中間）
-const TAIWAN_MOBILE = /(?<!\d)09(?:[ -]?\d){8}(?!\d)/g
+// 台灣手機：09 開頭共 10 碼，每兩個數字之間（包括 0 和 9 之間）允許一個空格或 -；
+// 前後不能緊貼其他數字（避免遮到更長的數字中間）
+const TAIWAN_MOBILE = /(?<!\d)0[ -]?9(?:[ -]?\d){8}(?!\d)/g
 
 // Email：常見寫法即可，不追求完整 RFC
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g
@@ -17,8 +18,11 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}
 // 身分證：1 英文字母＋9 碼數字，前後不能緊貼英數；格式對了還要通過檢查碼才遮
 const TAIWAN_ID_CANDIDATE = /(?<![A-Za-z0-9])[A-Za-z]\d{9}(?![A-Za-z0-9])/g
 
-// 護照：「護照」後面 20 字以內出現的 8～9 碼英數（只遮號碼本身，不遮中間的字）
-const PASSPORT = /(護照[\s\S]{0,20}?)(?<![A-Za-z0-9])([A-Za-z0-9]{8,9})(?![A-Za-z0-9])/g
+// 護照：8～9 碼英數，而且它前面 20 字以內有「護照」兩個字（只遮號碼本身）。
+// 先找每個候選號碼、再各自往前看，同一個「護照」後面接好幾個號碼也都會遮到
+const PASSPORT_CANDIDATE = /(?<![A-Za-z0-9])[A-Za-z0-9]{8,9}(?![A-Za-z0-9])/g
+const PASSPORT_KEYWORD = '護照'
+const PASSPORT_LOOKBACK_CHARACTERS = 20
 
 // 身分證第一碼英文字母對應的數字（內政部規則，I、O、W、Z 等不照字母順序）
 const ID_LETTER_CODES: Record<string, number> = {
@@ -96,10 +100,7 @@ function replaceInOriginal(
   text: string,
   pattern: RegExp,
   placeholder: string,
-  pickRange: MatchToReplacement = (match) => ({
-    start: match.index ?? 0,
-    end: (match.index ?? 0) + match[0].length,
-  }),
+  pickRange: MatchToReplacement = matchRange,
 ): string {
   const halfWidth = toHalfWidthSameLength(text)
   let result = ''
@@ -115,19 +116,29 @@ function replaceInOriginal(
   return result + text.slice(cursor)
 }
 
+function matchRange(match: RegExpMatchArray): { start: number; end: number } {
+  const start = match.index ?? 0
+  return { start, end: start + match[0].length }
+}
+
+/** 號碼前面 20 字以內（不含號碼本身）有沒有「護照」兩個字 */
+function hasPassportKeywordBefore(match: RegExpMatchArray): boolean {
+  const start = match.index ?? 0
+  const lookbackStart = Math.max(0, start - PASSPORT_LOOKBACK_CHARACTERS - PASSPORT_KEYWORD.length)
+  return (match.input ?? '').slice(lookbackStart, start).includes(PASSPORT_KEYWORD)
+}
+
 /** 把訊息裡的手機、Email、身分證、護照號碼換成佔位符，其他文字原樣保留 */
 export function maskPii(text: string): string {
-  // 順序：先遮格式最明確的（手機、Email、身分證），最後才用「護照」附近的寬鬆規則
-  let masked = replaceInOriginal(text, TAIWAN_MOBILE, PLACEHOLDER.phone)
-  masked = replaceInOriginal(masked, EMAIL, PLACEHOLDER.email)
+  // 順序：Email 最先（帳號裡可能有像手機、身分證的數字，要整個 Email 一起遮），
+  // 再遮手機、身分證，最後才用「護照」附近的寬鬆規則
+  let masked = replaceInOriginal(text, EMAIL, PLACEHOLDER.email)
+  masked = replaceInOriginal(masked, TAIWAN_MOBILE, PLACEHOLDER.phone)
   masked = replaceInOriginal(masked, TAIWAN_ID_CANDIDATE, PLACEHOLDER.taiwanId, (match) =>
-    isValidTaiwanId(match[0])
-      ? { start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }
-      : null,
+    isValidTaiwanId(match[0]) ? matchRange(match) : null,
   )
-  masked = replaceInOriginal(masked, PASSPORT, PLACEHOLDER.passport, (match) => {
-    const numberStart = (match.index ?? 0) + (match[1]?.length ?? 0)
-    return { start: numberStart, end: numberStart + (match[2]?.length ?? 0) }
-  })
+  masked = replaceInOriginal(masked, PASSPORT_CANDIDATE, PLACEHOLDER.passport, (match) =>
+    hasPassportKeywordBefore(match) ? matchRange(match) : null,
+  )
   return masked
 }
