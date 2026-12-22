@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput --noEmitOnError",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval": "tsx --env-file-if-exists=../../.env eval/run.ts"
