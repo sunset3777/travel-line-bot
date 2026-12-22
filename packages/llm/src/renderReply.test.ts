@@ -34,7 +34,7 @@ describe('renderReply：search_tours', () => {
       days: 5,
       priceFrom: 45900,
       isSample: true,
-      nextDeparture: { id: 'd2', departDate: '2027-02-03', seatsLeft: 2 },
+      nextDeparture: { id: 'd2', departDate: '2027-02-03', price: 45900, seatsLeft: 2 },
     }),
   ]
 
@@ -59,13 +59,34 @@ describe('renderReply：search_tours', () => {
     expect(result).toEqual({
       text: [
         '幫你找到 2 團',
-        '北歐極光（10 天）\n2027 年 1 月出發｜NT$ 159,900 起\n最近一梯 2027/1/18，剩 6 位',
-        '北海道雪祭（5 天）（範例資料）\n2027 年 2 月出發｜NT$ 45,900 起\n最近一梯 2027/2/3，剩 2 位',
+        '北歐極光（10 天）\n最近一梯 2027/1/18｜NT$ 159,900｜剩 6 位',
+        '北海道雪祭（5 天）（範例資料）\n最近一梯 2027/2/3｜NT$ 45,900｜剩 2 位',
         DISCLAIMER_PRICE,
       ].join('\n\n'),
       messageDropped: false,
       shownTourIds: ['t1', 't2'],
     })
+  })
+
+  it('最近一梯不是最便宜的：價格寫最近一梯自己的，另起一行寫其他梯次最低價（實測：12/24 那梯 139,900 卻顯示 129,900 起）', () => {
+    const swissTour = makeTourSummary({
+      id: 'swiss',
+      name: '瑞士德國雙國冰河列車十日',
+      priceFrom: 129900,
+      nextDeparture: { id: 'dep-1224', departDate: '2026-12-24', price: 139900, seatsLeft: 3 },
+    })
+    const result = renderReply(
+      input(
+        { intent: 'search_tours', message: '', tourIds: ['swiss'] },
+        { toolResults: { tours: [swissTour], details: [] } },
+      ),
+    )
+    expect(result.text).toBe(
+      [
+        '瑞士德國雙國冰河列車十日（10 天）\n最近一梯 2026/12/24｜NT$ 139,900｜剩 3 位\n其他梯次最低 NT$ 129,900',
+        DISCLAIMER_PRICE,
+      ].join('\n\n'),
+    )
   })
 
   it('超過 5 團：先依出發日排序再取前 5 團（最快出發的優先顯示）', () => {
@@ -81,7 +102,7 @@ describe('renderReply：search_tours', () => {
       makeTourSummary({
         id: `d${index + 1}`,
         name: `行程${index + 1}`,
-        nextDeparture: { id: `dep${index + 1}`, departDate, seatsLeft: 3 },
+        nextDeparture: { id: `dep${index + 1}`, departDate, price: 159900, seatsLeft: 3 },
       }),
     )
     const result = renderReply(

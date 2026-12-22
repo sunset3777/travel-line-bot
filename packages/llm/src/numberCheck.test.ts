@@ -81,6 +81,20 @@ describe('collectKnownNumbers', () => {
     }
   })
 
+  it('列表卡片會顯示最近一梯的價格，所以它也算（不只最低價）', () => {
+    const knownNumbers = collectKnownNumbers({
+      tours: [
+        makeTourSummary({
+          id: 't1',
+          priceFrom: 129900,
+          nextDeparture: { id: 'd1', departDate: '2026-12-24', price: 139900, seatsLeft: 3 },
+        }),
+      ],
+      details: [],
+    })
+    expect(knownNumbers.has(139900)).toBe(true)
+  })
+
   it('行程名稱裡的數字也算', () => {
     const knownNumbers = collectKnownNumbers({
       tours: [makeTourSummary({ id: 't1', name: '北海道5日' })],
@@ -95,6 +109,20 @@ describe('messageMentionsToolPrice', () => {
 
   it('提到這輪查到的價格 → true', () => {
     expect(messageMentionsToolPrice('芬蘭物價高，團費 159,900 很合理', toolResults)).toBe(true)
+  })
+
+  it('提到最近一梯的價格（不是最低價）也算 → true', () => {
+    const tourWithPricierNext = makeTourSummary({
+      id: 't2',
+      priceFrom: 129900,
+      nextDeparture: { id: 'd1', departDate: '2026-12-24', price: 139900, seatsLeft: 3 },
+    })
+    expect(
+      messageMentionsToolPrice('瑞士團 139,900 很划算', {
+        tours: [tourWithPricierNext],
+        details: [],
+      }),
+    ).toBe(true)
   })
 
   it('沒提到 → false', () => {

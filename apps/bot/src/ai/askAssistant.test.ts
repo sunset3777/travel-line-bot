@@ -23,7 +23,7 @@ const tour: TourSummary = {
   isPromo: false,
   isSample: false,
   priceFrom: 159900,
-  nextDeparture: { id: 'd1', departDate: '2027-01-18', seatsLeft: 6 },
+  nextDeparture: { id: 'd1', departDate: '2027-01-18', price: 159900, seatsLeft: 6 },
 }
 
 // 假的 Claude 回應：只填工具迴圈會讀的欄位。content 用 SDK 的型別檢查（Codex review：不用 as 繞過）

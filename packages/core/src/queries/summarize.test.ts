@@ -28,7 +28,7 @@ function row(
 }
 
 describe('summarizeTours', () => {
-  it('同一團多個梯次合併成一筆，取最低價與最早出發', () => {
+  it('同一團多個梯次合併成一筆，取最低價與最早出發（最早一梯帶自己的價格）', () => {
     const result = summarizeTours(
       [
         row({ id: 't1' }, { id: 'd1', departDate: '2026-12-20', price: 28000, seatsLeft: 3 }),
@@ -40,7 +40,7 @@ describe('summarizeTours', () => {
     expect(result[0]).toMatchObject({
       id: 't1',
       priceFrom: 28000,
-      nextDeparture: { id: 'd2', departDate: '2026-12-05', seatsLeft: 8 },
+      nextDeparture: { id: 'd2', departDate: '2026-12-05', price: 32000, seatsLeft: 8 },
     })
   })
 

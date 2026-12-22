@@ -19,7 +19,12 @@ export function makeTourSummary(overrides: Partial<TourSummary> & { id: string }
     isPromo: false,
     isSample: false,
     priceFrom: 159900,
-    nextDeparture: { id: `${overrides.id}-d1`, departDate: '2027-01-18', seatsLeft: 6 },
+    nextDeparture: {
+      id: `${overrides.id}-d1`,
+      departDate: '2027-01-18',
+      price: 159900,
+      seatsLeft: 6,
+    },
     ...overrides,
   }
 }
