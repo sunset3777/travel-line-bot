@@ -6,8 +6,10 @@ import { createInterface } from 'node:readline/promises'
 import { z } from 'zod'
 import {
   answerMessage,
+  buildHistory,
   createToolSession,
   type CreateMessage,
+  type RecentTour,
   type TokenUsage,
   type ToolSession,
 } from '../src/index.js'
@@ -66,8 +68,9 @@ try {
   })
   const catalog = createCatalog(db, { today: () => EVAL_TODAY })
   const faqs = await catalog.listFaqs()
+  const tourBySlug = await loadToursBySlug(catalog, evalCases)
   const context: JudgeContext = {
-    tourIdBySlug: await buildTourIdBySlug(catalog, evalCases),
+    tourIdBySlug: new Map([...tourBySlug].map(([slug, tour]) => [slug, tour.id])),
     faqIdByQuestion: new Map(faqs.map((faq) => [faq.question, faq.id])),
     timeoutMs: env.AI_REPLY_TIMEOUT_MS,
   }
@@ -104,10 +107,12 @@ try {
           signal: AbortSignal.timeout(env.AI_REPLY_TIMEOUT_MS),
           session,
           userText: evalCase.userText,
-          history: evalCase.history ?? [],
+          history: buildHistory(evalCase.pastMessages ?? []),
           faqs,
-          recentTours: [],
-          recentSearches: [],
+          recentTours: (evalCase.recentTourSlugs ?? []).flatMap(
+            (slug) => tourBySlug.get(slug) ?? [],
+          ),
+          recentSearches: evalCase.pastSearches ?? [],
           today: EVAL_TODAY,
           isBusinessHours: true,
         })
@@ -195,22 +200,23 @@ function recordModelResponses(
   }
 }
 
-// 題目用 slug 寫，換成這次 seed 產生的 id（getTourDetail 可以用 slug 查）
+// 題目用 slug 寫，換成這次 seed 產生的 id 和名稱（getTourDetail 可以用 slug 查）
 // 草稿行程查不到 id：core 本來就不會回傳草稿，所以「不可介紹草稿」那題主要靠 notContains 檢查
-async function buildTourIdBySlug(
+async function loadToursBySlug(
   catalog: Pick<Catalog, 'getTourDetail'>,
   cases: typeof evalCases,
-): Promise<Map<string, string>> {
+): Promise<Map<string, RecentTour>> {
   const slugs = new Set(
     cases.flatMap((evalCase) => [
       ...(evalCase.expect.tourSlugs ?? []),
       ...(evalCase.expect.forbiddenTourSlugs ?? []),
+      ...(evalCase.recentTourSlugs ?? []),
     ]),
   )
-  const tourIdBySlug = new Map<string, string>()
+  const tourBySlug = new Map<string, RecentTour>()
   for (const slug of slugs) {
     const detail = await catalog.getTourDetail(slug)
-    if (detail) tourIdBySlug.set(slug, detail.id)
+    if (detail) tourBySlug.set(slug, { id: detail.id, name: detail.name })
   }
-  return tourIdBySlug
+  return tourBySlug
 }

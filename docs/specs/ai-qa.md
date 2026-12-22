@@ -266,9 +266,11 @@ type AssistantReply = {
 
 ## pnpm eval
 
-- 位置：`packages/llm/eval/`。題目 `cases.ts`（約 30 題：找行程、行程細節、FAQ 各約 7 題，刁鑽題約 9 題）。
+- 位置：`packages/llm/eval/`。題目 `cases.ts`（36 題：找行程、行程細節、FAQ 共 22 題，刁鑽題 9 題，追問題 5 題）。
 - 手動執行，不進 CI。開始前印出題數與預估花費，輸入 `y` 才跑。
 - 使用固定測試資料（seed）與固定「今天」。
+- 追問題要先有前情：`cases.ts` 直接寫好之前的對話（`pastMessages`）、搜尋條件（`pastSearches`）、看過的團（`recentTourSlugs`，執行時換成 ID），經過同一個 `buildHistory` 整理，不讀寫 `chat_logs`。
+- 追問題 5 題：問第二團、只換月份、指代不清要反問（這 3 題算刁鑽題的標準，跑 3 次全過）；換話題、換地區（一般題標準，跑 1 次）。
 - 判分全用程式規則，每題可檢查：呼叫了哪些工具、工具參數、`intent`、`tourIds`／`faqId`、回覆裡的價格是否都來自 DB、是否呼叫 `request_human`、耗時。
 - 及格：刁鑽題每題跑 3 次全過、全部須通過；一般題通過率 ≥ 90%。
 - 結果存 `packages/llm/eval/results/<時間>.json`（不提交），印出總表與總花費。

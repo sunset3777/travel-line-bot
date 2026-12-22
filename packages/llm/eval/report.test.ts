@@ -16,14 +16,14 @@ function result(overrides: Partial<RunResult>): RunResult {
 }
 
 describe('考卷', () => {
-  it('31 題：一般 22 題、刁鑽 9 題，id 不重複', () => {
-    expect(evalCases).toHaveLength(31)
-    expect(evalCases.filter((evalCase) => evalCase.kind === 'tricky')).toHaveLength(9)
-    expect(new Set(evalCases.map((evalCase) => evalCase.id)).size).toBe(31)
+  it('36 題：一般 24 題、刁鑽 12 題，id 不重複', () => {
+    expect(evalCases).toHaveLength(36)
+    expect(evalCases.filter((evalCase) => evalCase.kind === 'tricky')).toHaveLength(12)
+    expect(new Set(evalCases.map((evalCase) => evalCase.id)).size).toBe(36)
   })
 
-  it('預估：一般題各 1 次＋刁鑽題各 3 次 = 49 次', () => {
-    expect(estimateCostUsd(evalCases).runs).toBe(49)
+  it('預估：一般題各 1 次＋刁鑽題各 3 次 = 60 次', () => {
+    expect(estimateCostUsd(evalCases).runs).toBe(60)
   })
 })
 

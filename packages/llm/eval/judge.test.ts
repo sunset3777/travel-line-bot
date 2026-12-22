@@ -124,6 +124,11 @@ describe('judgeCase', () => {
     ])
   })
 
+  it('每題都檢查：價格可以是卡片上最近一梯的價格（和各梯最低價不同時）', () => {
+    const observation = observe({ answer: makeAnswer({ text: '最近一梯 NT$ 159,900' }) })
+    expect(judgeCase(makeCase({}), observation, context)).toEqual([])
+  })
+
   it('每題都檢查：價格可以來自行程細節的梯次價', () => {
     const answer = makeAnswer({ text: '1/14 出發 NT$ 129,900' })
     const observation = observe({
