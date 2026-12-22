@@ -56,11 +56,11 @@ Worker（concurrency 1）
 
 ### AI 可呼叫的工具（全部唯讀，參數用 zod 驗證）
 
-| 工具              | 參數                                                                                                   | 底層                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`maxPrice`、`days`、`type`、`tags`，皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
-| `get_tour_detail` | `tourId`（uuid）                                                                                       | `catalog.getTourDetail`（已含可報名梯次）                           |
-| `request_human`   | `reason`（文字，≤ 100 字）                                                                             | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
+| 工具              | 參數                                                                                                                                                               | 底層                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`period`（`this_year`／`next_year`，旅客說今年／明年時填）、`maxPrice`、`days`、`type`、`tags`，皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
+| `get_tour_detail` | `tourId`（uuid）                                                                                                                                                   | `catalog.getTourDetail`（已含可報名梯次）                           |
+| `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                         | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
 - `search_tours` 全部查無結果時，回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有（避免用完工具輪數）。
@@ -75,6 +75,15 @@ AI 只傳月份數字，年份由程式決定：
 2. 兩個候選各查一次 `searchTours`。
 3. 只有一個有結果 → 回那一個；兩個都有 → 兩組都回，各自標年月；都沒有 → 空結果。
 4. 工具結果一律附 `yearMonth`（例 `2026-12`），回覆時由程式寫出年月。
+
+#### 年份規則（今年／明年）
+
+AI 不能傳年份（`search_tours` 沒有 `year` 參數，傳了算參數錯誤），旅客說「今年」「明年」時填 `period`，由程式換算：
+
+1. 以台北今天為準：`this_year` → 今年、`next_year` → 明年。
+2. 只有 `period`：用 `searchTours({ year })` 查整年一次，結果組標 `year`（`yearMonth` 為 `null`）；`priceFrom`、最近一梯只算那一年的梯次。
+3. `period`＋`month`：只查那一年的該月（例：明年 12 月 → `2027-12`），不再套用月份規則的兩個候選。
+4. 查過的年份記進 `searchedYears`，AI 在 message 寫「2027 年」時數字檢查才認得。
 
 #### 搜尋紀錄
 

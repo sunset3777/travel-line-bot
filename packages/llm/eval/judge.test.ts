@@ -33,6 +33,7 @@ function observe(overrides: Partial<Observation> = {}): Observation {
       tours: [makeTourSummary({ id: 'id-swiss', priceFrom: 139900 })],
       details: [],
       searchedYearMonths: ['2027-01'],
+      searchedYears: [],
     },
     latencyMs: 3000,
     ...overrides,
@@ -145,6 +146,7 @@ describe('judgeCase', () => {
           }),
         ],
         searchedYearMonths: [],
+        searchedYears: [],
       },
     })
 

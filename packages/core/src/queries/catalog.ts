@@ -67,6 +67,13 @@ export function createCatalog(db: Database, options: CatalogOptions = {}) {
       const { start, end } = monthRange(filter.month)
       conditions.push(gte(tourDepartures.departDate, start), lt(tourDepartures.departDate, end))
     }
+    if (filter.year) {
+      // [當年 1/1, 隔年 1/1)：跟月份一樣用「含起點、不含終點」，priceFrom、nextDeparture 只算這一年的梯次
+      conditions.push(
+        gte(tourDepartures.departDate, `${filter.year}-01-01`),
+        lt(tourDepartures.departDate, `${filter.year + 1}-01-01`),
+      )
+    }
 
     const rows = await db
       .select({

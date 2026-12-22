@@ -89,6 +89,23 @@ describe.skipIf(!testDatabaseUrl)('catalog（整合測試）', () => {
       expect(december[0]?.priceFrom).toBe(40000)
     })
 
+    it('依年份篩選：只看那一年出發的梯次，priceFrom 和 nextDeparture 也只算那一年（實測：問明年卻顯示今年 12 月那梯）', async () => {
+      const { departures } = await insertTour(db, { name: '跨年團' }, [
+        { departDate: '2026-12-24', price: 139900 },
+        { departDate: '2027-01-21', price: 129900 },
+        { departDate: '2027-03-04', price: 132900 },
+      ])
+      await insertTour(db, { name: '今年團' }, [{ departDate: '2026-12-10' }])
+      await insertTour(db, { name: '後年團' }, [{ departDate: '2028-01-05' }])
+
+      const nextYear = await catalog.searchTours({ year: 2027 })
+      expect(nextYear.map((t) => t.name)).toEqual(['跨年團'])
+      expect(nextYear[0]).toMatchObject({
+        priceFrom: 129900,
+        nextDeparture: { id: departures[1]!.id, departDate: '2027-01-21' },
+      })
+    })
+
     it('依預算上限篩選（含等於）', async () => {
       await insertTour(db, { name: '便宜' }, [{ price: 25000 }])
       await insertTour(db, { name: '剛好' }, [{ price: 30000 }])

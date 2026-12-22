@@ -70,6 +70,8 @@ export type ToolResults = {
   details: TourDetail[]
   // 這一輪 search_tours 查過的年月（'YYYY-MM'）。AI 說「1 月沒有歐洲團」時，1 才不會被當成亂寫的數字
   searchedYearMonths?: string[]
+  // 這一輪 search_tours 查過的整年（旅客問「明年」）。AI 說「2027 年有…」時，2027 才不會被當成亂寫的數字
+  searchedYears?: number[]
 }
 
 // 這一輪工具結果裡出現過的所有數字：價格、天數、名額、日期的年月日、行程名稱裡的數字、找到幾團
@@ -77,8 +79,11 @@ export function collectKnownNumbers({
   tours,
   details,
   searchedYearMonths = [],
+  searchedYears = [],
 }: ToolResults): Set<number> {
   const known = new Set<number>([tours.length, details.length])
+
+  for (const year of searchedYears) known.add(year)
 
   for (const yearMonth of searchedYearMonths) {
     known.add(Number(yearMonth.slice(0, 4)))

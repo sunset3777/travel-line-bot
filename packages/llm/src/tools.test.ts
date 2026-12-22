@@ -52,6 +52,14 @@ describe('toolDefinitions', () => {
     })
   })
 
+  it('search_tours 有 period（今年／明年），沒有 year：年份不讓 AI 自己算', () => {
+    const properties = toolDefinitions[0]?.input_schema.properties
+    expect(properties).toMatchObject({
+      period: { enum: ['this_year', 'next_year'], description: expect.stringContaining('明年') },
+    })
+    expect(properties).not.toHaveProperty('year')
+  })
+
   it('search_tours 的地點欄位有說明：大區域填 area，不是 region', () => {
     const properties = toolDefinitions[0]?.input_schema.properties
     expect(properties).toMatchObject({
@@ -106,6 +114,50 @@ describe('search_tours', () => {
     expect(JSON.parse(outcome.content).groups).toEqual([])
     expect(JSON.parse(outcome.content).hint).toBe(NOTHING_FOUND_HINT)
     expect(session.toolResults.searchedYearMonths).toEqual(['2027-01'])
+  })
+
+  it('period next_year：程式換算成明年，查一次整年，組上標 year（實測「明年有哪些歐洲團」）', async () => {
+    const { session, searchTours } = setup()
+
+    const outcome = await session.runTool('search_tours', { area: '歐洲', period: 'next_year' })
+
+    expect(searchTours).toHaveBeenCalledTimes(1)
+    expect(searchTours).toHaveBeenCalledWith({ area: '歐洲', year: 2027 })
+    const body = JSON.parse(outcome.content)
+    expect(body.groups).toEqual([
+      { yearMonth: null, year: 2027, tours: [expect.objectContaining({ id: 't-any' })] },
+    ])
+    expect(session.toolResults.searchedYears).toEqual([2027])
+  })
+
+  it('period this_year：換算成今年', async () => {
+    const { session, searchTours } = setup()
+
+    await session.runTool('search_tours', { period: 'this_year' })
+
+    expect(searchTours).toHaveBeenCalledWith({ year: 2026 })
+    expect(session.toolResults.searchedYears).toEqual([2026])
+  })
+
+  it('period＋月份：只查那一年的那個月（明年 3 月 → 2027-03，不再猜今年或明年）', async () => {
+    const { session, searchTours } = setup({ '2027-12': ['t-dec'] })
+
+    const outcome = await session.runTool('search_tours', { month: 12, period: 'next_year' })
+
+    // 沒有 period 時 12 月會查 2026-12 和 2027-12；指定明年就只查 2027-12
+    expect(searchTours).toHaveBeenCalledTimes(1)
+    expect(searchTours).toHaveBeenCalledWith({ month: '2027-12' })
+    expect(JSON.parse(outcome.content).groups[0].yearMonth).toBe('2027-12')
+    expect(session.toolResults.searchedYearMonths).toEqual(['2027-12'])
+  })
+
+  it('AI 自己傳 year：參數錯誤（年份只能由程式換算）', async () => {
+    const { session, searchTours } = setup()
+
+    const outcome = await session.runTool('search_tours', { year: 2027 })
+
+    expect(outcome.isError).toBe(true)
+    expect(searchTours).not.toHaveBeenCalled()
   })
 
   it('沒有月份 → 查一次，yearMonth 是 null', async () => {
