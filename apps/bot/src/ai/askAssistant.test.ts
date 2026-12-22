@@ -26,28 +26,38 @@ const tour: TourSummary = {
   nextDeparture: { id: 'd1', departDate: '2027-01-18', seatsLeft: 6 },
 }
 
-function response(content: unknown[], stopReason: 'tool_use' | 'end_turn'): ModelResponse {
+// 假的 Claude 回應：只填工具迴圈會讀的欄位。content 用 SDK 的型別檢查（Codex review：不用 as 繞過）
+type Content = ModelResponse['content']
+
+function response(content: Content, stopReason: 'tool_use' | 'end_turn'): ModelResponse {
   return {
     content,
     stop_reason: stopReason,
     usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 80 },
-  } as ModelResponse
+  }
+}
+
+function textBlock(text: string): Content[number] {
+  return { type: 'text', text, citations: null }
 }
 
 const searchCall = response(
-  [{ type: 'tool_use', id: 'call-1', name: 'search_tours', input: { area: '歐洲', month: 1 } }],
+  [
+    {
+      type: 'tool_use',
+      id: 'call-1',
+      name: 'search_tours',
+      input: { area: '歐洲', month: 1 },
+      caller: { type: 'direct' },
+    },
+  ],
   'tool_use',
 )
 const finalReply = response(
   [
-    {
-      type: 'text',
-      text: JSON.stringify({
-        intent: 'search_tours',
-        message: '幫您找到 1 團：',
-        tourIds: [tour.id],
-      }),
-    },
+    textBlock(
+      JSON.stringify({ intent: 'search_tours', message: '幫您找到 1 團：', tourIds: [tour.id] }),
+    ),
   ],
   'end_turn',
 )
@@ -120,7 +130,7 @@ describe('createAskAssistant', () => {
     deps.createMessage.mockReset()
     deps.createMessage.mockResolvedValueOnce(
       response(
-        [{ type: 'text', text: JSON.stringify({ intent: 'clarify', message: '', tourIds: [] }) }],
+        [textBlock(JSON.stringify({ intent: 'clarify', message: '', tourIds: [] }))],
         'end_turn',
       ),
     )
@@ -137,7 +147,7 @@ describe('createAskAssistant', () => {
     deps.createMessage.mockReset()
     deps.createMessage.mockResolvedValueOnce(
       response(
-        [{ type: 'text', text: JSON.stringify({ intent: 'off_topic', message: '', tourIds: [] }) }],
+        [textBlock(JSON.stringify({ intent: 'off_topic', message: '', tourIds: [] }))],
         'end_turn',
       ),
     )
