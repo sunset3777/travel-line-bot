@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadEnv, loadWorkerEnv } from './env.js'
+import { loadEnv, loadTunnelEnv, loadWorkerEnv } from './env.js'
 
 const lineKeys = { LINE_CHANNEL_SECRET: 's', LINE_CHANNEL_ACCESS_TOKEN: 't' }
 
@@ -12,6 +12,17 @@ describe('loadEnv（Webhook 伺服器）', () => {
     const env = loadEnv(lineKeys)
     expect(env.PORT).toBe(3000)
     expect(env.REDIS_URL).toBe('redis://localhost:6379')
+  })
+})
+
+describe('loadTunnelEnv（pnpm tunnel）', () => {
+  it('沒填 NGROK_AUTHTOKEN（或留空）代表不用 ngrok', () => {
+    expect(loadTunnelEnv(lineKeys).NGROK_AUTHTOKEN).toBeUndefined()
+    expect(loadTunnelEnv({ ...lineKeys, NGROK_AUTHTOKEN: ' ' }).NGROK_AUTHTOKEN).toBeUndefined()
+  })
+
+  it('去掉複製時多帶的空白', () => {
+    expect(loadTunnelEnv({ ...lineKeys, NGROK_AUTHTOKEN: ' abc ' }).NGROK_AUTHTOKEN).toBe('abc')
   })
 })
 
