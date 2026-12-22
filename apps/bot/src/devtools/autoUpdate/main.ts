@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { onShutdownRequest } from '../../lifecycle.js'
 import { createBotProcess } from './botProcess.js'
+import { describeError } from './describeError.js'
 import { updateOnce, type UpdateState } from './updateOnce.js'
 
 const CHECK_INTERVAL_MS = 2 * 60_000
@@ -19,12 +20,6 @@ function log(message: string, error?: unknown): void {
   const time = new Date().toLocaleTimeString('zh-TW', { hour12: false })
   console.log(`[自動更新 ${time}] ${message}`)
   if (error) console.error(describeError(error))
-}
-
-// 編譯錯誤寫在 stdout，只印 error.message 會看不到原因
-function describeError(error: unknown): string {
-  const { stdout = '', stderr = '' } = error as { stdout?: string; stderr?: string }
-  return [String(error), stdout, stderr].filter(Boolean).join('\n')
 }
 
 // 用 exec（經過 shell）是因為 Windows 的 pnpm 是 .cmd 檔，不能直接執行。
