@@ -3,7 +3,15 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { fileURLToPath } from 'node:url'
 import { addDays } from '../dates.js'
 import { createDatabase, type Database } from '../db/client.js'
-import { faqs, itineraryDays, tourDepartures, tours } from '../db/schema.js'
+import {
+  chatLogs,
+  faqs,
+  itineraryDays,
+  lineUsers,
+  searchHistory,
+  tourDepartures,
+  tours,
+} from '../db/schema.js'
 
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url))
 
@@ -25,7 +33,7 @@ export async function openTestDatabase(): Promise<{ db: Database; close: () => P
 
 export async function resetTables(db: Database) {
   await db.execute(
-    sql`truncate ${faqs}, ${itineraryDays}, ${tourDepartures}, ${tours} restart identity cascade`,
+    sql`truncate ${chatLogs}, ${searchHistory}, ${lineUsers}, ${faqs}, ${itineraryDays}, ${tourDepartures}, ${tours} restart identity cascade`,
   )
 }
 
