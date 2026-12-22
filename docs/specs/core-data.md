@@ -103,11 +103,11 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 
 1. 只回 `published` 的行程
 2. 行程至少要有一個「可報名梯次」符合 `month`、`maxPrice`，否則不列出
-3. `priceFrom` 是符合條件的可報名梯次中的最低價；`nextDeparture` 是其中最早的一梯
+3. `priceFrom` 是符合條件的可報名梯次中的最低價；`nextDeparture` 是其中最早的一梯，`price` 是那一梯自己的價格（不一定等於 `priceFrom`）
 4. 排序：熱門優先 → `nextDeparture` 早的優先 → 名稱
 5. 查無資料回空陣列（不丟錯）
 
-`TourSummary`：`id, slug, name, area, country, region, days, type, tags, summary, coverImageUrl, isHot, isPromo, isSample, priceFrom, nextDeparture { id, departDate, seatsLeft }`
+`TourSummary`：`id, slug, name, area, country, region, days, type, tags, summary, coverImageUrl, isHot, isPromo, isSample, priceFrom, nextDeparture { id, departDate, price, seatsLeft }`
 
 ### `getTourDetail(idOrSlug, options?)` → `TourDetail | null`
 

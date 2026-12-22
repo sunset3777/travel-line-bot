@@ -3,6 +3,8 @@
 export type DepartureSummary = {
   id: string
   departDate: string
+  // 這一梯自己的價格。卡片「最近一梯」那行要寫這個，不能拿 priceFrom（可能是別梯的最低價）
+  price: number
   seatsLeft: number
 }
 

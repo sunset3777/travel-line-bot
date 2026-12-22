@@ -88,6 +88,7 @@ export function collectKnownNumbers({
   for (const tour of tours) {
     known.add(tour.days)
     known.add(tour.priceFrom)
+    known.add(tour.nextDeparture.price)
     known.add(tour.nextDeparture.seatsLeft)
     dateNumbers(tour.nextDeparture.departDate).forEach((value) => known.add(value))
     extractNumbers(tour.name).forEach((value) => known.add(value))
@@ -119,7 +120,7 @@ export function messageNumbersAreKnown(
 // 一般旅遊常識的 message 不可以出現這一輪查到的價格（避免把行程價格混進閒聊）
 export function messageMentionsToolPrice(message: string, toolResults: ToolResults): boolean {
   const prices = new Set<number>([
-    ...toolResults.tours.map((tour) => tour.priceFrom),
+    ...toolResults.tours.flatMap((tour) => [tour.priceFrom, tour.nextDeparture.price]),
     ...toolResults.details.flatMap((detail) =>
       detail.departures.map((departure) => departure.price),
     ),

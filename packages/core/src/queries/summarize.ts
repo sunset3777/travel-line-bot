@@ -9,7 +9,7 @@ export type BookableRow = {
 // 輸入：每一列是「一團的某一個梯次」，同一團可能出現很多列
 // 輸出規則（看 summarize.test.ts 的測試名稱）：
 //   1. 同一團只留一筆；priceFrom = 這團所有列裡最低的 price
-//   2. nextDeparture = 這團最早出發的那一列（id、departDate、seatsLeft）
+//   2. nextDeparture = 這團最早出發的那一列（id、departDate、price、seatsLeft）
 //   3. 排序：isHot 為 true 的在前 → departDate 早的在前 → name 依中文排序（localeCompare(b, 'zh-Hant')）
 //   4. 最多回傳 limit 筆
 // 提示：用 Map<string, TourSummary> 以 tour.id 分組；日期是 'YYYY-MM-DD' 字串，可以直接用 < 比大小
@@ -21,10 +21,11 @@ export function summarizeTours(rows: BookableRow[], limit: number): TourSummary[
   for (const row of rows) {
     const { tour, departure } = row
 
-    // 只留規格要的三個欄位（不帶 price）
+    // 帶這一梯自己的價格：卡片顯示最近一梯時，日期和價格要出自同一梯
     const nextDeparture = {
       id: departure.id,
       departDate: departure.departDate,
+      price: departure.price,
       seatsLeft: departure.seatsLeft,
     }
 

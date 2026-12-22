@@ -1,6 +1,6 @@
 import type { Faq, TourDetail, TourSummary } from '@travel/core'
 import { MESSAGE_MAX_LENGTH, type AssistantReply } from './assistantReply.js'
-import { formatDate, formatPrice, formatYearMonth } from './format.js'
+import { formatDate, formatPrice } from './format.js'
 import {
   collectKnownNumbers,
   messageMentionsAnyPrice,
@@ -103,13 +103,17 @@ function tourTitle(tour: { name: string; days: number; isSample: boolean }): str
   return `${tour.name}（${tour.days} 天）${sampleLabel}`
 }
 
+// 一行只寫同一梯的資料：日期、價格、名額都來自最近一梯。
+// 原本寫「YYYY 年 M 月出發｜最低價 起」，最低價可能是別梯的，實測出現「12 月出發｜129,900 起」
+// 但 12 月那梯其實是 139,900。其他梯次比較便宜時，另起一行寫最低價
 function renderTourBlock(tour: TourSummary): string {
-  const { departDate, seatsLeft } = tour.nextDeparture
-  return [
+  const { departDate, price, seatsLeft } = tour.nextDeparture
+  const lines = [
     tourTitle(tour),
-    `${formatYearMonth(departDate)}出發｜${formatPrice(tour.priceFrom)} 起`,
-    `最近一梯 ${formatDate(departDate)}，剩 ${seatsLeft} 位`,
-  ].join('\n')
+    `最近一梯 ${formatDate(departDate)}｜${formatPrice(price)}｜剩 ${seatsLeft} 位`,
+  ]
+  if (tour.priceFrom < price) lines.push(`其他梯次最低 ${formatPrice(tour.priceFrom)}`)
+  return lines.join('\n')
 }
 
 // 依最近一梯出發日由近到遠排（實測發現照 AI 的順序會亂跳，旅客通常想先看最快出發的團）。

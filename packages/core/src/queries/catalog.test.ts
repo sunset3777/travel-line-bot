@@ -46,7 +46,12 @@ describe.skipIf(!testDatabaseUrl)('catalog（整合測試）', () => {
       const [summary] = await catalog.searchTours({})
       expect(summary).toMatchObject({
         priceFrom: 31000,
-        nextDeparture: { id: departures[1]!.id, departDate: '2026-12-15', seatsLeft: 4 },
+        nextDeparture: {
+          id: departures[1]!.id,
+          departDate: '2026-12-15',
+          price: 35000,
+          seatsLeft: 4,
+        },
       })
     })
 
