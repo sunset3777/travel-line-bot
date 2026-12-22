@@ -1,13 +1,21 @@
 import { messagingApi, middleware, SignatureValidationFailed, type webhook } from '@line/bot-sdk'
+import { Queue } from 'bullmq'
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { Redis } from 'ioredis'
+import { createLineMessaging } from './ai/lineMessaging.js'
 import { loadEnv } from './env.js'
 import { buildReply, getReplyToken } from './handlers/buildReply.js'
+import { toAiJob } from './handlers/toAiJob.js'
+import { AI_CHAT_QUEUE, enqueueAiJob } from './queue.js'
 
 const env = loadEnv()
 
 const client = new messagingApi.MessagingApiClient({
   channelAccessToken: env.LINE_CHANNEL_ACCESS_TOKEN,
 })
+
+const line = createLineMessaging(client)
+const aiChatQueue = new Queue(AI_CHAT_QUEUE, { connection: new Redis(env.REDIS_URL) })
 
 const app = express()
 
@@ -19,16 +27,37 @@ app.get('/health', (_req, res) => {
 // LINE Webhook
 // middleware 會用 Channel Secret 驗證簽章，驗證失敗直接拒絕。
 // 注意：這條路由前面不能加 express.json()，簽章驗證需要原始 body。
-app.post('/webhook', middleware({ channelSecret: env.LINE_CHANNEL_SECRET }), (req, res) => {
-  const { events } = req.body as webhook.CallbackRequest
+app.post(
+  '/webhook',
+  middleware({ channelSecret: env.LINE_CHANNEL_SECRET }),
+  async (req, res, next) => {
+    const { events } = req.body as webhook.CallbackRequest
+    const receivedAt = Date.now()
 
-  // 先回 200 給 LINE，再處理事件（之後這裡會改成丟進 BullMQ 佇列）
-  res.sendStatus(200)
+    try {
+      // 文字訊息先排進佇列，排好才回 200。Redis 掛掉時回 500，LINE 會依設定重送，訊息不會默默不見
+      // （AI 要好幾秒，不能在這裡等：LINE 要求 Webhook 盡快回應）
+      for (const event of events) {
+        const job = toAiJob(event, receivedAt)
+        if (!job) continue
+        // 「輸入中」動畫：不等它完成，失敗只記 log（旅客排隊時也看得到反應）
+        line.showLoading(job.userId).catch((error: unknown) => {
+          console.error('輸入中動畫失敗', { webhookEventId: job.webhookEventId, error })
+        })
+        await enqueueAiJob(aiChatQueue, job)
+      }
+    } catch (error) {
+      next(error)
+      return
+    }
+    res.sendStatus(200)
 
-  for (const event of events) {
-    void handleEvent(event)
-  }
-})
+    // 其他事件（加好友等）照舊直接回覆
+    for (const event of events) {
+      if (!toAiJob(event, receivedAt)) void handleEvent(event)
+    }
+  },
+)
 
 async function handleEvent(event: webhook.Event): Promise<void> {
   const replyToken = getReplyToken(event)
