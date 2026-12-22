@@ -27,7 +27,7 @@ pnpm live      # Webhook＋Worker＋Tunnel＋自動更新
 ## 行為
 
 1. 啟動時檢查 git：不是 detached HEAD，或有未提交的修改，就停止並說明。這是為了避免在開發資料夾誤跑。
-2. 編譯後啟動 Webhook 與 Worker（跑 `dist`，不用 `tsx watch`）。程式意外結束時，5 秒後重開。
+2. 編譯後啟動 Webhook 與 Worker（跑 `dist`，不用 `tsx watch`）。程式意外結束，或 20 秒內沒有準備好時，關掉並在 5 秒後重開。
 3. 啟動後立刻檢查一次，之後每 2 分鐘 `git fetch origin main`。版本沒變就不做事。網路不通只記 log，下次再試。
 4. 有新版時，依改到的檔案決定要做什麼：
 
@@ -49,6 +49,7 @@ pnpm live      # Webhook＋Worker＋Tunnel＋自動更新
 
 8. Tunnel（`dev-tunnel.md` 的 `pnpm tunnel`）一起啟動，但更新時不重開，因為重開會換網址。以下情況會在 60 秒後換一條新的，並自動設定到 LINE：
    - `cloudflared` 結束，或新網址一直設定不成功。
+   - 90 秒內沒有準備好（例如 `cloudflared` 還在跑，卻一直連不上）：先關掉它再換。
    - 每 5 分鐘請 LINE 測試一次 Webhook，連續失敗 3 次。
 
 ## 已知限制

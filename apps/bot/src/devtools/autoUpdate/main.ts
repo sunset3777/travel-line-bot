@@ -52,7 +52,7 @@ async function assertDedicatedFolder(): Promise<void> {
 try {
   await assertDedicatedFolder()
 } catch (error) {
-  console.error(`❌ ${(error as Error).message}`)
+  console.error(`❌ ${describeError(error)}`)
   process.exit(1)
 }
 
