@@ -40,6 +40,7 @@ describe('parseTourFilter', () => {
     ['年份不是整數', { year: 2027.5 }],
     ['價格為負', { maxPrice: -1 }],
     ['天數為 0', { days: 0 }],
+    ['promoOnly 不是布林值', { promoOnly: '是' }],
     ['limit 超過 20', { limit: 21 }],
     ['不認識的欄位', { sql: 'drop table tours' }],
   ])('拒絕不合法的輸入：%s', (_name, input) => {
