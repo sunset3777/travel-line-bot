@@ -14,6 +14,9 @@ function question(
     text,
     askedAt: new Date('2026-12-22T09:21:00Z'),
     reply: reply && {
+      text: '回覆',
+      intent: null,
+      toolCalls: null,
       replyStatus: 'replied',
       failure: null,
       handedOff: false,

@@ -13,6 +13,7 @@ pnpm db:migrate     # 套用資料庫 migration（packages/core/drizzle）
 pnpm db:seed        # 寫入範例行程與 FAQ（會清空行程相關資料表）
 pnpm dev            # 開發模式
 pnpm questions      # 列出旅客最近問的問題（--problems 只列失敗、轉真人等）
+pnpm questions:export # 匯出最近 24 小時的對話到 exports/（不提交）
 pnpm lint           # ESLint
 pnpm format:check   # Prettier（pnpm format 自動修正）
 pnpm typecheck

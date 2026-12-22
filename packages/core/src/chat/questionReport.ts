@@ -61,7 +61,7 @@ const FAILURE_REASONS: ReadonlyMap<string, string> = new Map([
   ['handoff_not_requested', 'AI 說要轉真人但沒有真的轉'],
 ])
 
-function findMarks({ reply }: RecentQuestion): Mark[] {
+export function findMarks({ reply }: RecentQuestion): Mark[] {
   if (reply === null) return [{ kind: 'no_reply', label: MARK_NAMES.no_reply }]
 
   const failureReasons: string[] = []
@@ -118,7 +118,7 @@ export function formatQuestionReport(
 }
 
 // LINE 使用者 ID 換成「第幾位發問的旅客」
-function numberTravelers(questions: readonly RecentQuestion[]): Map<string, number> {
+export function numberTravelers(questions: readonly RecentQuestion[]): Map<string, number> {
   const uniqueUserIds = [...new Set(questions.map((question) => question.userId))]
   return new Map(uniqueUserIds.map((userId, index) => [userId, index + 1]))
 }

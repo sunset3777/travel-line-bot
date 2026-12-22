@@ -46,6 +46,8 @@ describe.skipIf(!testDatabaseUrl)('listQuestionsSince（整合測試）', () => 
       failure: 'timeout',
       handedOff: true,
       messageDropped: true,
+      intent: 'search_tours',
+      toolCalls: [{ name: 'search_tours', input: { area: '歐洲' } }],
     })
 
     expect(await listQuestionsSince(db, SINCE)).toEqual([
@@ -54,10 +56,13 @@ describe.skipIf(!testDatabaseUrl)('listQuestionsSince（整合測試）', () => 
         text: '有歐洲團嗎',
         askedAt: new Date('2026-12-21T01:00:00Z'),
         reply: {
+          text: '目前沒有',
           replyStatus: 'undelivered',
           failure: 'timeout',
           handedOff: true,
           messageDropped: true,
+          intent: 'search_tours',
+          toolCalls: [{ name: 'search_tours', input: { area: '歐洲' } }],
         },
       },
     ])
