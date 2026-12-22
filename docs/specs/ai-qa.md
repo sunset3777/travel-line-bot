@@ -260,7 +260,10 @@ type AssistantReply = {
 1. `feat/llm-tools`：`packages/llm` 工具、月份規則、回覆格式與組字、System Prompt（mock 測試）
 2. `feat/llm-eval`：`pnpm eval` 骨架與題目初稿
 3. `feat/chat-tables`：`line_users`、`search_history`、`chat_logs` migration（含 failure、message_dropped、tool_calls）與測試（2026-12-17 從 ④ 提前，③ 要用）
-4. `feat/bot-queue`：BullMQ 佇列、`handleAiJob`、去重、逾時、輸入中動畫、Reply／Push、次數上限、轉真人寫入、最近看過的團、呼叫 `maskPii`（遮罩後才寫 chat_logs、送 Claude）
+4. `feat/bot-queue`：拆成 3 個 PR（2026-12-22）
+   - 4a `feat/chat-store`：`packages/core` 的 `createChatStore`（寫旅客訊息＋去重、每人每日次數、搜尋紀錄、轉真人寫入、最近看過的團、Bot 回覆），整合測試
+   - 4b `feat/ai-job`：`apps/bot` 的 `handleAiJob(job, deps)`：呼叫 `maskPii`（遮罩後才寫 chat_logs、送 Claude）、逾時、Reply／Push、忙碌訊息，全用假 deps 測
+   - 4c `feat/bot-queue`：BullMQ 佇列與 Worker、Webhook 改丟佇列、輸入中動畫、全站上限（Redis）
 5. `feat/bot-menu`：按鈕版查行程＋FAQ（不用 AI；規格 docs/specs/bot-menu.md），排在 bot-queue 之後
 6. `feat/chat-memory`：組對話記憶
 7. `feat/pii-mask`：`maskPii` 純函式與測試（2026-12-22 提前到 bot-queue 之前；Worker 還沒建，所以「接上 Worker」併入 `feat/bot-queue`：Worker 第 2 步就用 `maskPii`）
