@@ -24,16 +24,16 @@
 ```
 LINE → Webhook（驗簽章）
         ├─ 非文字或按鈕事件：照舊處理（M4 擴充）
-        └─ 文字訊息 → 立刻回 200 → 放進 BullMQ 佇列（jobId = webhookEventId）
+        └─ 文字訊息 → 顯示「輸入中」動畫（不等它完成，失敗只記 log）
+                    → 放進 BullMQ 佇列（jobId = webhookEventId）→ 回 200
 Worker（concurrency 1）
   1. 去重：chat_logs 已有此 webhookEventId → 結束
   2. 遮罩個資 → 寫 chat_logs（旅客訊息，遮罩版）
   3. 檢查次數上限 → 超過回固定文字，結束
-  4. 顯示「輸入中」動畫
-  5. 組對話記憶 → 呼叫 Claude（工具迴圈，最多 3 輪，總計 20 秒）
-  6. 驗證 AI 回覆格式 → 程式組字
-  7. Reply；replyToken 失效且使用者在白名單 → Push；否則只記 log
-  8. 寫 chat_logs（Bot 回覆，含意圖、是否轉真人），標記已回覆
+  4. 組對話記憶 → 呼叫 Claude（工具迴圈，最多 3 輪，總計 20 秒）
+  5. 驗證 AI 回覆格式 → 程式組字
+  6. Reply；replyToken 失效且使用者在白名單 → Push；否則只記 log
+  7. 寫 chat_logs（Bot 回覆，含意圖、是否轉真人、失敗原因、工具呼叫），標記已回覆
 任何一步失敗或逾時 → 若尚未回覆，用 replyToken 回「系統忙碌中，請稍後再試」
 ```
 
@@ -145,7 +145,7 @@ type AssistantReply = {
 
 1. **最近對話**：`chat_logs` 中該使用者最近 20 則、7 天內，**遮罩版文字**，依時間排序；不含工具結果與價格。
 2. **搜尋紀錄**：`search_history` 最近 10 筆、30 天內，格式如「12/03 歐洲｜12 月｜10 萬以內」。
-3. **最近看過的團**：`line_users.recent_tour_ids`，回覆中實際介紹過的行程，最多 5 團、30 天，只存 ID 與名稱，不存價格。
+3. **最近看過的團**：`line_users.recent_tours`，回覆中實際介紹過的行程，最多 5 團、30 天，只存 ID 與名稱，不存價格。
 
 ## 個資遮罩（`maskPii`，純函式）
 
@@ -176,7 +176,7 @@ type AssistantReply = {
 | mode                  | text             | `ai`／`waiting_human`                  |
 | mode_updated_at       | timestamptz      |                                        |
 | handoff_requested_at  | timestamptz null | 轉真人排隊時間（M4 用）                |
-| recent_tour_ids       | jsonb            | `[{ tourId, name, viewedAt }]`，最多 5 |
+| recent_tours          | jsonb            | `[{ tourId, name, viewedAt }]`，最多 5 |
 | daily_ai_count        | int              |                                        |
 | daily_count_date      | date             | 台北日期                               |
 | created_at/updated_at | timestamptz      |                                        |
@@ -192,20 +192,27 @@ type AssistantReply = {
 
 ### chat_logs
 
-| 欄位                                             | 型別             | 說明                                         |
-| ------------------------------------------------ | ---------------- | -------------------------------------------- |
-| id                                               | uuid PK          |                                              |
-| user_id                                          | text             |                                              |
-| webhook_event_id                                 | text unique null | 旅客訊息才有；去重用                         |
-| role                                             | text             | `user`／`bot`                                |
-| text_masked                                      | text             | 遮罩後文字（不存原文）                       |
-| intent                                           | text null        | Bot 回覆的 intent                            |
-| model                                            | text null        |                                              |
-| handed_off                                       | boolean          |                                              |
-| reply_status                                     | text null        | `replied`／`pushed`／`undelivered`／`failed` |
-| input_tokens / output_tokens / cache_read_tokens | int null         | 成本追蹤                                     |
-| latency_ms                                       | int null         |                                              |
-| created_at                                       | timestamptz      |                                              |
+| 欄位                                             | 型別             | 說明                                            |
+| ------------------------------------------------ | ---------------- | ----------------------------------------------- |
+| id                                               | uuid PK          |                                                 |
+| user_id                                          | text             |                                                 |
+| webhook_event_id                                 | text unique null | 旅客訊息才有；去重用                            |
+| in_reply_to_id                                   | uuid null        | Bot 回覆的是哪一則旅客訊息（後台配對一問一答）  |
+| role                                             | text             | `user`／`bot`                                   |
+| text_masked                                      | text             | 遮罩後文字（不存原文）                          |
+| intent                                           | text null        | Bot 回覆的 intent                               |
+| model                                            | text null        |                                                 |
+| handed_off                                       | boolean          |                                                 |
+| reply_status                                     | text null        | `replied`／`pushed`／`undelivered`／`failed`    |
+| input_tokens / output_tokens / cache_read_tokens | int null         | 成本追蹤                                        |
+| latency_ms                                       | int null         |                                                 |
+| failure                                          | text null        | 失敗原因（例 `unknown_tour_id`），成功為 null   |
+| message_dropped                                  | boolean          | AI 那句說明是否被丟掉（只送程式組的內容）       |
+| tool_calls                                       | jsonb null       | `[{ name, input }]`，只存工具名與參數，不存結果 |
+| created_at                                       | timestamptz      |                                                 |
+
+- 旅客訊息一定有 `webhook_event_id`，Bot 回覆一定沒有（資料庫 check 限制）。
+- `search_history`、`chat_logs` 的 `user_id` 參照 `line_users`，刪除使用者時一起刪除（旅客要求刪資料時只刪一筆）；Worker 收到訊息先建立 `line_users`。
 
 保存期限待業主確認（M4 加清除排程）。
 
@@ -216,6 +223,8 @@ type AssistantReply = {
 - `attempts: 1`：不自動重試，避免重複呼叫 Claude 與重複回覆。
 - 「已回覆」以 `chat_logs.reply_status` 為準，不靠佇列（`removeOnComplete` 後 jobId 去重會失效）。
 - 逾時：以 `receivedAt + AI_REPLY_TIMEOUT_MS` 為截止時間，Claude 呼叫用 AbortSignal 取消。
+- 「輸入中」動畫：Webhook 收到文字訊息就呼叫 `showLoadingAnimation`（`loadingSeconds` 20，對齊總時限），不 await、失敗只記 log；排隊等待時旅客也看得到反應。bot 送出訊息時動畫自動消失。重複送達的事件可能多顯示一次，可接受。
+- 程式結構：處理流程寫成 `handleAiJob(job, deps)`，資料庫、LINE（reply／push）、`answerMessage`、現在時間都由 `deps` 傳入（依賴注入）；`worker.ts` 只負責從 BullMQ 取工作再呼叫它。單元測試全用假的 deps，不需要 Redis，CI 不用改；BullMQ 那一層在本機實際跑確認。
 
 ## pnpm eval
 
@@ -230,25 +239,27 @@ type AssistantReply = {
 
 ## 測試（TDD，全部 mock Claude，不花額度）
 
-| 對象                     | 重點                                                                   |
-| ------------------------ | ---------------------------------------------------------------------- |
-| `resolveMonthCandidates` | 本月、已過月份、12 月問 1 月、12 月問 12 月                            |
-| 工具 handler             | zod 驗證失敗回錯誤；月份規則；寫搜尋紀錄；`request_human` 只記錄不寫入 |
-| `parseAssistantReply`    | ID 不在本輪結果、faqId 不存在、字數超過                                |
-| `renderReply`            | 每個 intent 的輸出；數字檢查；範例資料標示                             |
-| `maskPii`                | 正反例各 ≥ 10                                                          |
-| `isBusinessHours`        | 週末、08:29、08:30、18:00、跨時區                                      |
-| 次數上限                 | 跨日重置、上限邊界、off_topic 計入                                     |
-| Worker                   | 去重、已回覆不重送、逾時回忙碌、非白名單不 Push                        |
-| 記憶組裝                 | 20 則／7 天、不含價格、搜尋紀錄格式                                    |
+| 對象                     | 重點                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `resolveMonthCandidates` | 本月、已過月份、12 月問 1 月、12 月問 12 月                                                      |
+| 工具 handler             | zod 驗證失敗回錯誤；月份規則；寫搜尋紀錄；`request_human` 只記錄不寫入                           |
+| `parseAssistantReply`    | ID 不在本輪結果、faqId 不存在、字數超過                                                          |
+| `renderReply`            | 每個 intent 的輸出；數字檢查；範例資料標示                                                       |
+| `maskPii`                | 正反例各 ≥ 10                                                                                    |
+| `isBusinessHours`        | 週末、08:29、08:30、18:00、跨時區                                                                |
+| 次數上限                 | 跨日重置、上限邊界、off_topic 計入                                                               |
+| Worker（`handleAiJob`）  | 全用假 deps：去重、已回覆不重送、逾時回忙碌、非白名單不 Push、失敗原因與工具呼叫有寫進 chat_logs |
+| 記憶組裝                 | 20 則／7 天、不含價格、搜尋紀錄格式                                                              |
 
 ## PR 拆分
 
 1. `feat/llm-tools`：`packages/llm` 工具、月份規則、回覆格式與組字、System Prompt（mock 測試）
 2. `feat/llm-eval`：`pnpm eval` 骨架與題目初稿
-3. `feat/bot-queue`：BullMQ 佇列、Worker、去重、逾時、Reply／Push、次數上限
-4. `feat/chat-memory`：`line_users`、`search_history`、`chat_logs` migration 與記憶組裝
-5. `feat/pii-mask`：`maskPii` 並接上 Worker（給白名單以外的人試用前完成）
+3. `feat/chat-tables`：`line_users`、`search_history`、`chat_logs` migration（含 failure、message_dropped、tool_calls）與測試（2026-12-17 從 ④ 提前，③ 要用）
+4. `feat/bot-queue`：BullMQ 佇列、`handleAiJob`、去重、逾時、輸入中動畫、Reply／Push、次數上限、轉真人寫入、最近看過的團
+5. `feat/bot-menu`：按鈕版查行程＋FAQ（不用 AI；規格 docs/specs/bot-menu.md），排在 bot-queue 之後
+6. `feat/chat-memory`：組對話記憶
+7. `feat/pii-mask`：`maskPii` 並接上 Worker（給白名單以外的人試用前完成）
 
 ## 待確認
 
