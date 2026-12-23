@@ -22,6 +22,9 @@ export const tourFilterSchema = z.strictObject({
   tags: z.array(z.string().trim().min(1).max(20)).max(10).optional(),
   // 只看有優惠標記的行程。false 等於沒填（AI 常把沒用到的布林參數傳成 false）
   promoOnly: z.boolean().optional(),
+  // true：country、region 除了欄位完全相同，行程名稱或簡介裡有這個地名也算符合。
+  // 會多找到「只是提到」的團（例：基隆出發），所以預設不開，查不到時才用
+  matchPlaceInText: z.boolean().optional(),
   limit: z.number().int().min(1).max(20).default(10),
 })
 

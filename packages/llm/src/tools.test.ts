@@ -3,6 +3,7 @@ import type { TourFilterInput } from '@travel/core'
 import {
   createToolSession,
   NOTHING_FOUND_HINT,
+  PLACE_IN_TEXT_HINT,
   TAGS_IGNORED_HINT,
   toolDefinitions,
   type ToolDependencies,
@@ -144,30 +145,69 @@ describe('search_tours', () => {
 
   // 假的 catalog 跟資料庫一樣「完全相同才算符合」，行程與標籤取自 seed
   it.each([
-    ['其他團、其他標籤：泡湯（資料是溫泉）', { country: '日本', tags: ['泡湯'] }, ['tokyo']],
-    ['多個標籤只錯一個', { country: '日本', tags: ['溫泉', '看富士山'] }, ['tokyo']],
-    ['只有標籤、沒有其他條件：列出全部讓 AI 判斷', { tags: ['泡湯'] }, ['tokyo', 'swiss']],
-    ['限制：地區填錯不會放寬（資料是關東）', { country: '日本', region: '東京' }, []],
-    ['限制：國家填錯不會放寬（瑞士德國雙國團的國家是瑞士）', { country: '德國' }, []],
-  ])('放寬的範圍 — %s', async (_label, input, expectedTourIds) => {
+    ['條件完全相同 → 不放寬', { country: '日本', region: '關東' }, ['tokyo'], undefined],
+    ['標籤猜錯（資料是溫泉）', { country: '日本', tags: ['泡湯'] }, ['tokyo'], TAGS_IGNORED_HINT],
+    [
+      '多個標籤只錯一個',
+      { country: '日本', tags: ['溫泉', '看富士山'] },
+      ['tokyo'],
+      TAGS_IGNORED_HINT,
+    ],
+    ['只有標籤 → 列出全部讓 AI 判斷', { tags: ['泡湯'] }, ['tokyo', 'swiss'], TAGS_IGNORED_HINT],
+    [
+      '地區填錯（資料是關東），名稱有東京',
+      { country: '日本', region: '東京' },
+      ['tokyo'],
+      PLACE_IN_TEXT_HINT,
+    ],
+    ['國家只記一個（資料是瑞士），名稱有德國', { country: '德國' }, ['swiss'], PLACE_IN_TEXT_HINT],
+    [
+      '地區填錯、標籤正確 → 保留標籤',
+      { region: '東京', tags: ['溫泉'] },
+      ['tokyo'],
+      PLACE_IN_TEXT_HINT,
+    ],
+    [
+      '地區和標籤都填錯 → 兩個提示都給',
+      { region: '東京', tags: ['泡湯'] },
+      ['tokyo'],
+      `${PLACE_IN_TEXT_HINT}${TAGS_IGNORED_HINT}`,
+    ],
+    ['名稱和簡介都沒有這個地名 → 沒有', { country: '法國' }, [], NOTHING_FOUND_HINT],
+  ])('放寬的範圍 — %s', async (_label, input, expectedTourIds, expectedHint) => {
     const { session, searchTours } = setup()
     const tours = [
-      makeTourSummary({ id: 'tokyo', country: '日本', region: '關東', tags: ['溫泉', '富士山'] }),
-      makeTourSummary({ id: 'swiss', country: '瑞士', region: '阿爾卑斯', tags: ['景觀列車'] }),
+      makeTourSummary({
+        id: 'tokyo',
+        name: '東京富士山五日',
+        country: '日本',
+        region: '關東',
+        tags: ['溫泉', '富士山'],
+      }),
+      makeTourSummary({
+        id: 'swiss',
+        name: '瑞士德國雙國十日',
+        country: '瑞士',
+        region: '阿爾卑斯',
+        tags: ['景觀列車'],
+      }),
     ]
-    searchTours.mockImplementation(async ({ country, region, tags = [] }) =>
+    searchTours.mockImplementation(async ({ country, region, tags = [], matchPlaceInText }) =>
       tours.filter(
         (tour) =>
-          (!country || tour.country === country) &&
-          (!region || tour.region === region) &&
+          (!country ||
+            tour.country === country ||
+            (matchPlaceInText && tour.name.includes(country))) &&
+          (!region || tour.region === region || (matchPlaceInText && tour.name.includes(region))) &&
           tags.every((tag) => tour.tags.includes(tag)),
       ),
     )
 
     const outcome = await session.runTool('search_tours', input)
 
-    const [group] = JSON.parse(outcome.content).groups
-    expect(group.tours.map((tour: { id: string }) => tour.id)).toEqual(expectedTourIds)
+    const { groups, hint } = JSON.parse(outcome.content)
+    expect(groups[0].tours.map((tour: { id: string }) => tour.id)).toEqual(expectedTourIds)
+    expect(hint).toBe(expectedHint)
   })
 
   it('標籤查得到 → 不重查，沒有 hint', async () => {
@@ -201,7 +241,7 @@ describe('search_tours', () => {
     const { session, searchTours } = setup()
     searchTours.mockResolvedValueOnce([])
 
-    await session.runTool('search_tours', { country: '南極', tags: [] })
+    await session.runTool('search_tours', { days: 5, tags: [] })
 
     expect(searchTours).toHaveBeenCalledTimes(1)
   })
@@ -239,6 +279,18 @@ describe('search_tours', () => {
     expect(searchTours).toHaveBeenCalledWith({ month: '2027-12' })
     expect(JSON.parse(outcome.content).groups[0].yearMonth).toBe('2027-12')
     expect(session.toolResults.searchedYearMonths).toEqual(['2027-12'])
+  })
+
+  it('AI 不能自己開 matchPlaceInText：只有查不到時由程式放寬', async () => {
+    const { session, searchTours } = setup()
+
+    const outcome = await session.runTool('search_tours', {
+      region: '東京',
+      matchPlaceInText: true,
+    })
+
+    expect(outcome.isError).toBe(true)
+    expect(searchTours).not.toHaveBeenCalled()
   })
 
   it('AI 自己傳 year：參數錯誤（年份只能由程式換算）', async () => {

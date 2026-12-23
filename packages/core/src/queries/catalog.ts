@@ -1,4 +1,4 @@
-import { and, arrayContains, asc, eq, gt, gte, lt, lte, or, type SQL } from 'drizzle-orm'
+import { and, arrayContains, asc, eq, gt, gte, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { Database } from '../db/client.js'
 import { faqs, itineraryDays, tourDepartures, tours } from '../db/schema.js'
 import { monthRange, todayInTaipei } from '../dates.js'
@@ -46,6 +46,11 @@ function bookable(after: string): SQL {
   )!
 }
 
+// 行程名稱或簡介裡有這個地名。用 position 不用 like：地名來自旅客的話，裡面的 % 和 _ 不能變成萬用字元
+function placeIsMentioned(place: string): SQL {
+  return sql`(position(${place}::text in ${tours.name}) > 0 or position(${place}::text in ${tours.summary}) > 0)`
+}
+
 const isPublished = eq(tours.status, 'published')
 
 // 唯讀查詢函式。Bot、Worker、AI 工具都只透過這裡讀行程資料
@@ -55,10 +60,15 @@ export function createCatalog(db: Database, options: CatalogOptions = {}) {
   async function searchTours(input: TourFilterInput): Promise<TourSummary[]> {
     const filter = parseTourFilter(input)
     const conditions: SQL[] = [isPublished, bookable(today())]
+    const matchesPlace = (
+      column: typeof tours.country | typeof tours.region,
+      place: string,
+    ): SQL =>
+      filter.matchPlaceInText ? or(eq(column, place), placeIsMentioned(place))! : eq(column, place)
 
     if (filter.area) conditions.push(eq(tours.area, filter.area))
-    if (filter.country) conditions.push(eq(tours.country, filter.country))
-    if (filter.region) conditions.push(eq(tours.region, filter.region))
+    if (filter.country) conditions.push(matchesPlace(tours.country, filter.country))
+    if (filter.region) conditions.push(matchesPlace(tours.region, filter.region))
     if (filter.type) conditions.push(eq(tours.type, filter.type))
     if (filter.days) conditions.push(eq(tours.days, filter.days))
     if (filter.tags?.length) conditions.push(arrayContains(tours.tags, filter.tags))

@@ -14,7 +14,7 @@ import type { ToolResults } from './numberCheck.js'
 const { area, country, region, promoOnly } = tourFilterSchema.shape
 // year 也拿掉：AI 不能直接填年份，只能用 period 說「今年／明年」，由程式換算（跟月份規則同一個理由）
 export const searchToursInputSchema = tourFilterSchema
-  .omit({ month: true, year: true, limit: true })
+  .omit({ month: true, year: true, limit: true, matchPlaceInText: true })
   .extend({
     // area 的值跟著 seed 資料寫死；業主新增大區時要一起改（之後可改成從資料庫讀）
     area: area.describe('大區域，只能填：東北亞、東南亞、歐洲、紐澳、郵輪、國內'),
@@ -46,6 +46,10 @@ export const NOTHING_FOUND_HINT =
 // 標籤要完全相同才查得到，但 AI 不知道資料庫有哪些標籤，猜錯就是 0 筆
 export const TAGS_IGNORED_HINT =
   '沒有完全符合 tags 的行程，以下是拿掉 tags、只看其他條件的結果。先看名稱和簡介：有旅客要找的團就照常介紹，要細節就用 get_tour_detail 查；都不符合就說明沒有符合這項特色的團，不要說這些團有這項特色。'
+
+// 國家、地區也要完全相同才查得到，但一團只記一個值（東京團記「關東」、瑞士德國團記「瑞士」）
+export const PLACE_IN_TEXT_HINT =
+  '沒有國家或地區完全符合的行程，以下是名稱或簡介提到這個地名的結果。先確認行程真的有去旅客要去的地方再介紹，只是出發地（例如「某地出發」）不算；都沒有去就說明目前沒有。'
 
 export type SearchToursInput = z.output<typeof searchToursInputSchema>
 
@@ -141,15 +145,14 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     }
     if (yearOnly !== undefined) toolResults.searchedYears.push(yearOnly)
 
-    let groups = await searchByPeriod(filter, yearMonths, yearOnly)
+    // 先用 AI 給的條件精確查；查到 0 筆才依序放寬，一查到就停。
+    // 原本就查得到的問題，結果不會因為放寬而改變
+    let groups: SearchGroup[] = []
     let hint: string | undefined
-
-    // eval 發現：問「瑞士冰河列車」時 AI 用 tags: ['冰河列車'] 查（資料的標籤是「景觀列車」），
-    // 查到 0 筆就說沒有這團。標籤查不到時由程式拿掉標籤再查一次，不靠 AI 猜對
-    const { tags, ...filterWithoutTags } = filter
-    if (isEveryGroupEmpty(groups) && tags?.length) {
-      groups = await searchByPeriod(filterWithoutTags, yearMonths, yearOnly)
-      hint = TAGS_IGNORED_HINT
+    for (const attempt of searchAttempts(filter)) {
+      groups = await searchByPeriod(attempt.filter, yearMonths, yearOnly)
+      hint = attempt.hint
+      if (!isEveryGroupEmpty(groups)) break
     }
     // 全部查無結果：直接叫 AI 停止重查。eval 發現首爾團額滿查不到時，AI 會一直換條件重查，用完工具輪數
     if (isEveryGroupEmpty(groups)) hint = NOTHING_FOUND_HINT
@@ -161,7 +164,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
 
   // 每個年月（或整年、不限時間）各查一次，查到的行程記進 toolResults
   async function searchByPeriod(
-    filter: Omit<SearchToursInput, 'month' | 'period'>,
+    filter: PeriodlessFilter,
     yearMonths: (string | null)[],
     yearOnly: number | undefined,
   ): Promise<SearchGroup[]> {
@@ -224,6 +227,37 @@ type SearchGroup = {
   // 只有 period、沒有月份時才有：系統換算出來的年份
   year?: number
   tours: ReturnType<typeof tourForModel>[]
+}
+
+// 月份、年份由 searchByPeriod 加上去；matchPlaceInText 只有程式能開，AI 傳不進來
+type PeriodlessFilter = Omit<SearchToursInput, 'month' | 'period'> & { matchPlaceInText?: true }
+
+type SearchAttempt = { filter: PeriodlessFilter; hint?: string }
+
+// 依序要試的查法，越後面越寬：
+// 1. AI 給的條件
+// 2. 拿掉標籤
+// 3. 地名也比對名稱和簡介
+// 4. 兩個都放寬
+// eval 發現的例子：「瑞士冰河列車」AI 用 tags: ['冰河列車']（資料是「景觀列車」）；
+// 「東京」AI 用 region: '東京'（資料是「關東」）。都是查到 0 筆就說沒有這團
+function searchAttempts(filter: PeriodlessFilter): SearchAttempt[] {
+  const { tags, ...filterWithoutTags } = filter
+  const hasTags = tags !== undefined && tags.length > 0
+  const hasPlace = filter.country !== undefined || filter.region !== undefined
+
+  const attempts: SearchAttempt[] = [{ filter }]
+  if (hasTags) attempts.push({ filter: filterWithoutTags, hint: TAGS_IGNORED_HINT })
+  if (hasPlace) {
+    attempts.push({ filter: { ...filter, matchPlaceInText: true }, hint: PLACE_IN_TEXT_HINT })
+  }
+  if (hasTags && hasPlace) {
+    attempts.push({
+      filter: { ...filterWithoutTags, matchPlaceInText: true },
+      hint: `${PLACE_IN_TEXT_HINT}${TAGS_IGNORED_HINT}`,
+    })
+  }
+  return attempts
 }
 
 function isEveryGroupEmpty(groups: SearchGroup[]): boolean {

@@ -97,7 +97,7 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 
 ### `searchTours(filter, options?)` → `TourSummary[]`
 
-條件都選填：`area`、`country`、`region`、`month`（`YYYY-MM`）、`year`（西元年，只看那一年出發的梯次）、`maxPrice`、`days`、`type`、`tags`（全部符合）、`promoOnly`（`true` 只列 `is_promo` 的行程；`false` 等於沒填）、`limit`（預設 10，上限 20）。
+條件都選填：`area`、`country`、`region`、`month`（`YYYY-MM`）、`year`（西元年，只看那一年出發的梯次）、`maxPrice`、`days`、`type`、`tags`（全部符合）、`promoOnly`（`true` 只列 `is_promo` 的行程；`false` 等於沒填）、`matchPlaceInText`（`true` 時 `country`、`region` 除了欄位完全相同，名稱或簡介裡有這個地名也算符合）、`limit`（預設 10，上限 20）。
 
 規則：
 

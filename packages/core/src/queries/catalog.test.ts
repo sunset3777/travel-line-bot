@@ -126,6 +126,35 @@ describe.skipIf(!testDatabaseUrl)('catalog（整合測試）', () => {
       expect(allTours.map((t) => t.name).sort()).toEqual(['優惠團', '一般團'].sort())
     })
 
+    it('matchPlaceInText：國家、地區也比對名稱和簡介；沒開就要完全相同', async () => {
+      await insertTour(
+        db,
+        { name: '東京富士山五日', country: '日本', region: '關東', summary: '河口湖看富士山' },
+        [{}],
+      )
+      await insertTour(
+        db,
+        { name: '瑞士德國雙國十日', country: '瑞士', region: '阿爾卑斯', summary: '順遊新天鵝堡' },
+        [{}],
+      )
+      const names = async (filter: object) =>
+        (await catalog.searchTours(filter)).map((tour) => tour.name)
+
+      expect(await names({ region: '東京' })).toEqual([])
+      expect(await names({ region: '東京', matchPlaceInText: true })).toEqual(['東京富士山五日'])
+      expect(await names({ country: '德國', matchPlaceInText: true })).toEqual(['瑞士德國雙國十日'])
+      expect(await names({ region: '新天鵝堡', matchPlaceInText: true })).toEqual([
+        '瑞士德國雙國十日',
+      ])
+      // 欄位完全相同的照樣算符合；兩個條件都要符合
+      expect(await names({ country: '日本', region: '東京', matchPlaceInText: true })).toEqual([
+        '東京富士山五日',
+      ])
+      expect(await names({ country: '韓國', region: '東京', matchPlaceInText: true })).toEqual([])
+      // % 是一般文字，不是萬用字元
+      expect(await names({ region: '%', matchPlaceInText: true })).toEqual([])
+    })
+
     it('標籤要全部符合', async () => {
       await insertTour(db, { name: '雪＋溫泉', tags: ['賞雪', '溫泉', '美食'] }, [{}])
       await insertTour(db, { name: '只有溫泉', tags: ['溫泉'] }, [{}])
