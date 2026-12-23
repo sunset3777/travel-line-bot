@@ -41,6 +41,8 @@ function createDeps(overrides: { pushAllowlist?: string[]; elapsedMs?: number } 
     recordUserMessage: vi.fn<Store['recordUserMessage']>(async () => USER_MESSAGE_ID),
     reserveDailyReply: vi.fn<Store['reserveDailyReply']>(async () => true),
     listRecentTours: vi.fn<Store['listRecentTours']>(async () => []),
+    listRecentMessages: vi.fn<Store['listRecentMessages']>(async () => []),
+    listRecentSearches: vi.fn<Store['listRecentSearches']>(async () => []),
     requestHandoff: vi.fn<Store['requestHandoff']>(async () => true),
     saveShownTours: vi.fn<Store['saveShownTours']>(async () => {}),
     recordBotReply: vi.fn<Store['recordBotReply']>(async () => {}),
@@ -84,6 +86,24 @@ describe('handleAiJob：正常回答', () => {
     })
     expect(deps.askAssistant).toHaveBeenCalledWith(
       expect.objectContaining({ userText: masked, userId: 'U-guest' }),
+    )
+  })
+
+  it('讀出這位旅客的對話記憶交給 AI，之前的對話不含現在這一則', async () => {
+    const deps = createDeps()
+    const recentMessages = [{ role: 'user' as const, text: '有日本團嗎？', intent: null }]
+    const recentSearches = [{ filter: { place: '日本' }, searchedAt: RECEIVED_AT }]
+    deps.chatStore.listRecentMessages.mockResolvedValue(recentMessages)
+    deps.chatStore.listRecentSearches.mockResolvedValue(recentSearches)
+    await handleAiJob(job, deps)
+
+    expect(deps.chatStore.listRecentMessages).toHaveBeenCalledWith(
+      'U-guest',
+      USER_MESSAGE_ID,
+      expect.any(Date),
+    )
+    expect(deps.askAssistant).toHaveBeenCalledWith(
+      expect.objectContaining({ recentMessages, recentSearches }),
     )
   })
 
