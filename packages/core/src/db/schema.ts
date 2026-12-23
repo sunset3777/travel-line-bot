@@ -34,6 +34,11 @@ export const tours = pgTable(
     area: text('area').notNull(),
     country: text('country').notNull(),
     region: text('region').notNull(),
+    // 會帶旅客去玩的地方（不含出發地、轉機地）。一團會去好幾個地方，country、region 只能各記一個
+    destinations: text('destinations')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     days: integer('days').notNull(),
     type: text('type').notNull(),
     tags: text('tags')

@@ -24,6 +24,7 @@ export function buildSeedRows(
       area: t.area,
       country: t.country,
       region: t.region,
+      destinations: t.destinations,
       days: t.days,
       type: t.type,
       tags: t.tags,
