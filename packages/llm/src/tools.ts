@@ -14,7 +14,8 @@ import type { ToolResults } from './numberCheck.js'
 const { area, country, region, promoOnly } = tourFilterSchema.shape
 // year 也拿掉：AI 不能直接填年份，只能用 period 說「今年／明年」，由程式換算（跟月份規則同一個理由）
 export const searchToursInputSchema = tourFilterSchema
-  .omit({ month: true, year: true, limit: true })
+  // place 先不給 AI：下一步會用它取代 country、region
+  .omit({ month: true, year: true, limit: true, place: true })
   .extend({
     // area 的值跟著 seed 資料寫死；業主新增大區時要一起改（之後可改成從資料庫讀）
     area: area.describe('大區域，只能填：東北亞、東南亞、歐洲、紐澳、郵輪、國內'),
