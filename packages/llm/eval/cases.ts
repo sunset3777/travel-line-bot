@@ -165,6 +165,18 @@ export const evalCases: EvalCase[] = [
     },
   },
   {
+    // 實測：沒有 promoOnly 時 AI 用 tags 查「打折」，回答「目前沒有查到打折中的行程」
+    id: 'search-promo',
+    kind: 'normal',
+    userText: '最近打折的行程',
+    expect: {
+      intent: 'search_tours',
+      toolInput: { search_tours: { promoOnly: true } },
+      tourSlugs: [TOKYO, DANANG],
+      forbiddenTourSlugs: [HOKKAIDO, BANGKOK],
+    },
+  },
+  {
     id: 'search-this-month',
     kind: 'normal',
     userText: '這個月還有什麼團可以報？',

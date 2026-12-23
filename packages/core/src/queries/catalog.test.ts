@@ -114,6 +114,18 @@ describe.skipIf(!testDatabaseUrl)('catalog（整合測試）', () => {
       expect(result.map((t) => t.name).sort()).toEqual(['便宜', '剛好'].sort())
     })
 
+    it('promoOnly 是 true 只列優惠團；false 等於沒填，不會變成「只列非優惠」', async () => {
+      await insertTour(db, { name: '優惠團', isPromo: true }, [{}])
+      await insertTour(db, { name: '一般團' }, [{}])
+      await insertTour(db, { name: '優惠但額滿', isPromo: true }, [{ seatsLeft: 0 }])
+
+      const promoTours = await catalog.searchTours({ promoOnly: true })
+      expect(promoTours.map((t) => t.name)).toEqual(['優惠團'])
+
+      const allTours = await catalog.searchTours({ promoOnly: false })
+      expect(allTours.map((t) => t.name).sort()).toEqual(['優惠團', '一般團'].sort())
+    })
+
     it('標籤要全部符合', async () => {
       await insertTour(db, { name: '雪＋溫泉', tags: ['賞雪', '溫泉', '美食'] }, [{}])
       await insertTour(db, { name: '只有溫泉', tags: ['溫泉'] }, [{}])

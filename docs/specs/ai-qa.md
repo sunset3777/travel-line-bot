@@ -56,16 +56,17 @@ Worker（concurrency 1）
 
 ### AI 可呼叫的工具（全部唯讀，參數用 zod 驗證）
 
-| 工具              | 參數                                                                                                                                                               | 底層                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`period`（`this_year`／`next_year`，旅客說今年／明年時填）、`maxPrice`、`days`、`type`、`tags`，皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
-| `get_tour_detail` | `tourId`（uuid）                                                                                                                                                   | `catalog.getTourDetail`（已含可報名梯次）                           |
-| `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                         | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
+| 工具              | 參數                                                                                                                                                                                                    | 底層                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`period`（`this_year`／`next_year`，旅客說今年／明年時填）、`maxPrice`、`days`、`type`、`tags`、`promoOnly`（旅客問打折、特價時填），皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
+| `get_tour_detail` | `tourId`（uuid）                                                                                                                                                                                        | `catalog.getTourDetail`（已含可報名梯次）                           |
+| `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                                                              | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
 - `search_tours` 全部查無結果時，回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有（避免用完工具輪數）。
 - 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。清單用短編號 `F1`、`F2`…（依 FAQ 順序），程式再對回資料庫 id（AI 抄 UUID 容易抄錯）。
 - 參數驗證失敗 → 回 `tool_result` 錯誤訊息給 AI，不丟例外。
+- `search_tours`、`get_tour_detail` 的結果都附 `isPromo`。資料只有「是不是優惠」，沒有原價和折扣，AI 只能說是優惠行程，不能說打幾折（規則寫在 `promoOnly` 的參數說明）。
 
 #### 月份規則（「看資料決定」）
 
@@ -266,7 +267,7 @@ type AssistantReply = {
 
 ## pnpm eval
 
-- 位置：`packages/llm/eval/`。題目 `cases.ts`（36 題：找行程、行程細節、FAQ 共 22 題，刁鑽題 9 題，追問題 5 題）。
+- 位置：`packages/llm/eval/`。題目 `cases.ts`（37 題：找行程、行程細節、FAQ 共 23 題，刁鑽題 9 題，追問題 5 題）。
 - 手動執行，不進 CI。開始前印出題數與預估花費，輸入 `y` 才跑。
 - 使用固定測試資料（seed）與固定「今天」。
 - 追問題要先有前情：`cases.ts` 直接寫好之前的對話（`pastMessages`）、搜尋條件（`pastSearches`）、看過的團（`recentTourSlugs`，執行時換成 ID），經過同一個 `buildHistory` 整理，不讀寫 `chat_logs`。

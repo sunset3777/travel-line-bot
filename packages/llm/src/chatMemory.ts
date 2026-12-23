@@ -74,6 +74,8 @@ const DESCRIBE_CONDITION: Record<
   maxPrice: ({ maxPrice }) => (maxPrice === undefined ? undefined : `${maxPrice / 10000} 萬以內`),
   days: ({ days }) => (days === undefined ? undefined : `${days} 天`),
   tags: ({ tags }) => tags?.join('、'),
+  // false 等於沒填，不能寫成「不要優惠」
+  promoOnly: ({ promoOnly }) => (promoOnly ? '優惠行程' : undefined),
 }
 
 /** 例：'12/03 歐洲｜12 月｜10 萬以內'。沒有任何條件，或資料格式不對時回 null */

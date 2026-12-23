@@ -134,6 +134,16 @@ describe('describeSearch', () => {
     )
   })
 
+  it('只看優惠寫成「優惠行程」；false 等於沒填，不能變成「不要優惠」', () => {
+    const searchedOn = '2026-12-03'
+    expect(describeSearch({ searchedOn, filter: { country: '日本', promoOnly: true } })).toBe(
+      '12/03 日本｜優惠行程',
+    )
+    expect(describeSearch({ searchedOn, filter: { country: '日本', promoOnly: false } })).toBe(
+      '12/03 日本',
+    )
+  })
+
   it('沒有條件的搜尋、格式不對的舊資料：回 null（不給 AI）', () => {
     expect(describeSearch({ searchedOn: '2026-12-03', filter: {} })).toBeNull()
     expect(describeSearch({ searchedOn: '2026-12-03', filter: { month: 13 } })).toBeNull()
