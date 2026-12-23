@@ -181,7 +181,7 @@ describe('createAskAssistant', () => {
       { role: 'user', content: '那團還有位子嗎？' },
     ])
     const systemPrompt = JSON.stringify(params?.system)
-    expect(systemPrompt).toContain(`北歐極光 10 天｜id: ${tour.id}`)
+    expect(systemPrompt).toContain('北歐極光 10 天｜id: T1')
     expect(systemPrompt).toContain('12/22 歐洲')
     // 舊價格不能出現在送給 Claude 的任何地方
     expect(JSON.stringify(params)).not.toContain('159,900')
