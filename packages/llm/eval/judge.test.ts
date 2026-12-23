@@ -19,6 +19,7 @@ function makeAnswer(overrides: Partial<Answer> = {}): Answer {
     intent: 'search_tours',
     reply: { intent: 'search_tours', message: '', tourIds: ['id-swiss'] },
     messageDropped: false,
+    remindedToSearch: false,
     handoffReason: null,
     usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
     ...overrides,

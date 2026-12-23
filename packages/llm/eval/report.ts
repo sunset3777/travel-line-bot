@@ -22,6 +22,8 @@ export type RunResult = {
   usage: TokenUsage
   latencyMs: number
   text: string
+  // AI 一開始沒查就要回答，被程式要求先查（有這道檢查之前，旅客會直接看到「沒有」）
+  remindedToSearch?: boolean
   // 除錯用：這次呼叫了哪些工具、參數、有沒有出錯
   toolCalls?: ToolCallLog[]
   // 除錯用：沒過的題目才存，AI 每次回了什麼（不含 thinking）

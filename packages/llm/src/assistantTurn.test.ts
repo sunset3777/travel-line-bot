@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   answerMessage,
+  SEARCH_REMINDER,
   type AnswerInput,
   type CreateMessage,
   type ModelResponse,
 } from './assistantTurn.js'
-import { FALLBACK_TEXT, HANDOFF_IN_BUSINESS_HOURS } from './replyTexts.js'
+import { FALLBACK_TEXT, HANDOFF_IN_BUSINESS_HOURS, NO_TOURS_FOUND } from './replyTexts.js'
 import { createToolSession } from './tools.js'
 import {
   finalReply,
@@ -223,6 +224,7 @@ describe('answerMessage', () => {
 
   it('AI 回了工具結果裡沒有的行程 ID → unknown_tour_id', async () => {
     const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', {}),
       finalReply({ intent: 'search_tours', message: '', tourIds: ['made-up-id'] }),
     )
     const { input } = setup(createMessage)
@@ -373,13 +375,16 @@ describe('answerMessage：行程短編號', () => {
   })
 
   it('最近看過、但這一輪沒查過的團不能直接介紹（價格、名額可能變了）', async () => {
-    const createMessage = fakeClaude(
-      finalReply({ intent: 'search_tours', message: '', tourIds: ['T1'] }),
-    )
+    const recommendsFromMemory = finalReply({
+      intent: 'search_tours',
+      message: '',
+      tourIds: ['T1'],
+    })
+    const createMessage = fakeClaude(recommendsFromMemory, recommendsFromMemory)
 
     const answer = await answerMessage(setupWithRecentTour(createMessage))
 
-    expect(answer.failure).toBe('unknown_tour_id')
+    expect(answer.failure).toBe('search_not_called')
   })
 
   it.each(['27900', TOUR_ID])('AI 回的不是短編號（%s）→ unknown_tour_id', async (tourId) => {
@@ -420,5 +425,85 @@ describe('answerMessage：回傳實際顯示的行程', () => {
 
     expect(answer.reply?.tourIds).toEqual(['a1', 'a2', 'a3', 'a4', 'a5'])
     expect(answer.text).not.toContain('wanted（')
+  })
+})
+
+describe('answerMessage：說是搜尋結果，就一定要真的查過', () => {
+  // 2026-12-23 LINE 實測：「有去東京的團嗎」AI 沒呼叫 search_tours 就回 0 團，
+  // 旅客看到「目前沒有符合條件的行程」，但東京團還有位子
+  const saysNothingFound = finalReply({ intent: 'search_tours', message: '', tourIds: [] })
+
+  it('沒查就說沒有 → 要求 AI 先查，旅客收到查到的團', async () => {
+    const createMessage = fakeClaude(
+      saysNothingFound,
+      toolCall('call-1', 'search_tours', { place: '北歐' }),
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['T1'] }),
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer.text).toContain('北歐極光')
+    expect(answer.failure).toBeUndefined()
+    expect(answer.remindedToSearch).toBe(true)
+    const secondMessages = createMessage.mock.calls[1]?.[0].messages ?? []
+    expect(secondMessages.map((message) => message.role)).toEqual(['user', 'assistant', 'user'])
+    expect(secondMessages[2]?.content).toBe(SEARCH_REMINDER)
+  })
+
+  it('要求過還是不查 → search_not_called，請專人確認，不能說沒有', async () => {
+    const createMessage = fakeClaude(saysNothingFound, saysNothingFound)
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer.failure).toBe('search_not_called')
+    expect(answer.text).toBe(FALLBACK_TEXT)
+    expect(createMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('search_tours 參數錯誤（其實沒查到資料庫）也算沒查', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', { month: 13 }),
+      saysNothingFound,
+      saysNothingFound,
+    )
+    const { input } = setup(createMessage)
+
+    expect((await answerMessage(input)).failure).toBe('search_not_called')
+  })
+
+  it('提醒也算一輪：到達呼叫上限就不再提醒', async () => {
+    const createMessage = fakeClaude(saysNothingFound)
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage({ ...input, maxToolRounds: 0 })
+
+    expect(answer.failure).toBe('search_not_called')
+    expect(createMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('真的查過、沒有結果 → 照常說沒有，不多呼叫一次', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', { place: '法國' }),
+      saysNothingFound,
+    )
+    const { input } = setup(createMessage)
+
+    const answer = await answerMessage(input)
+
+    expect(answer.text).toBe(NO_TOURS_FOUND)
+    expect(answer.remindedToSearch).toBe(false)
+    expect(createMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('FAQ 等不需要查行程的回答不受影響', async () => {
+    const createMessage = fakeClaude(
+      finalReply({ intent: 'faq', message: '', tourIds: [], faqId: 'F1' }),
+    )
+    const { input } = setup(createMessage)
+
+    expect((await answerMessage(input)).remindedToSearch).toBe(false)
+    expect(createMessage).toHaveBeenCalledTimes(1)
   })
 })

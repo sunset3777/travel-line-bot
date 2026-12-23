@@ -44,7 +44,7 @@ export const getTourDetailInputSchema = z.strictObject({
 export const requestHumanInputSchema = z.strictObject({ reason: z.string().trim().min(1).max(100) })
 
 export const NOTHING_FOUND_HINT =
-  '沒有符合的可報名行程（可能已額滿或沒有出團）。不要換條件重查，直接用 search_tours、tourIds 空陣列回覆旅客目前沒有查到，需要的話可以請專人確認。不要因此呼叫 request_human。'
+  '沒有符合的可報名行程（可能已額滿或沒有出團）。不要換條件重查，直接用 search_tours、tourIds 空陣列回覆旅客目前沒有查到，只能建議換地點或月份，或請專人確認；系統不能用出發地查，不要提議找「某地出發」的行程。不要因此呼叫 request_human。'
 
 // 標籤要完全相同才查得到，但 AI 不知道資料庫有哪些標籤，猜錯就是 0 筆
 export const TAGS_IGNORED_HINT =
@@ -103,6 +103,8 @@ export type ToolSession = {
   toolResults: Required<ToolResults>
   // 行程短編號對照。AI 只看得到短編號，程式其他地方都用資料庫 id
   tourCodes: TourCodes
+  // 這一輪真的查過資料庫（參數錯誤、沒查成的不算；查到 0 筆算查過）
+  hasSearchedTours: () => boolean
   // AI 呼叫 request_human 時給的原因；沒呼叫是 null
   handoffReason: () => string | null
 }
@@ -118,6 +120,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
   }
   const tourCodes = createTourCodes()
   let requestedHandoffReason: string | null = null
+  let hasSearched = false
 
   // 同一團出現在兩個年月時只留第一筆（今年那筆，也就是較近的梯次）。
   // 顯示的「最近一梯」日期與價格都來自同一筆，彼此一致；AI 若提到另一年的數字會被數字檢查丟掉（偏保守）
@@ -148,6 +151,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     if (yearOnly !== undefined) toolResults.searchedYears.push(yearOnly)
 
     let groups = await searchByPeriod(filter, yearMonths, yearOnly)
+    hasSearched = true
     let hint: string | undefined
 
     // eval 發現：問「瑞士冰河列車」時 AI 用 tags: ['冰河列車'] 查（資料的標籤是「景觀列車」），
@@ -226,7 +230,13 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     }
   }
 
-  return { runTool, toolResults, tourCodes, handoffReason: () => requestedHandoffReason }
+  return {
+    runTool,
+    toolResults,
+    tourCodes,
+    hasSearchedTours: () => hasSearched,
+    handoffReason: () => requestedHandoffReason,
+  }
 }
 
 type SearchGroup = {
