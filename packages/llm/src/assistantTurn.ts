@@ -15,6 +15,7 @@ import { renderReply, type RecentTour } from './renderReply.js'
 import { FALLBACK_TEXT } from './replyTexts.js'
 import { buildSystemPrompt } from './systemPrompt.js'
 import { toolDefinitions, type ToolSession } from './tools.js'
+import type { TourCodes } from './tourCodes.js'
 
 // 工具迴圈：呼叫 Claude → 它要工具就執行、把結果送回去 → 直到它給出最後回覆（或超過輪數）
 // 最後回覆再經過 checkAssistantReply（格式、ID）和 renderReply（程式組字），才變成要送給旅客的文字
@@ -96,11 +97,12 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   if (!loop.ok) return fallback(loop.failure, common)
 
   const { tours, details } = session.toolResults
-  // AI 看到、回傳的是 FAQ 短編號（F1…），檢查也用短編號
+  // AI 看到、回傳的是短編號（FAQ 是 F1…、行程是 T1…），檢查也用短編號
   const faqIdByCode = buildFaqIdByCode(input.faqs)
+  const { codeFor, idFor } = session.tourCodes
   const checked = checkAssistantReply(loop.rawReply, {
-    toolTourIds: new Set([...tours, ...details].map((tour) => tour.id)),
-    detailTourIds: new Set(details.map((detail) => detail.id)),
+    toolTourIds: new Set([...tours, ...details].map((tour) => codeFor(tour.id))),
+    detailTourIds: new Set(details.map((detail) => codeFor(detail.id))),
     faqIds: new Set(faqIdByCode.keys()),
   })
   if (!checked.ok) return fallback(checked.failure, common)
@@ -110,9 +112,9 @@ export async function answerMessage(input: AnswerInput): Promise<Answer> {
   if (isHandoff && handoffReason === null) return fallback('handoff_not_requested', common)
 
   // 顯示用的回覆：查過細節的單一團改用細節卡。intent、reply 都回傳這個，Worker 和 eval 看到的就是旅客實際看到的
-  // FAQ 短編號換回資料庫 id，之後 renderReply、Worker、eval 都只看真正的 id
+  // 短編號換回資料庫 id，之後 renderReply、Worker、eval 都只看真正的 id
   const reply = preferDetailWhenLookedUp(
-    withRealFaqId(checked.reply, faqIdByCode),
+    withRealTourIds(withRealFaqId(checked.reply, faqIdByCode), idFor),
     new Set(details.map((detail) => detail.id)),
   )
   const rendered = renderReply({
@@ -141,6 +143,11 @@ function withRealFaqId(
   return { ...reply, faqId: faqIdByCode.get(reply.faqId) ?? reply.faqId }
 }
 
+// 檢查過的編號一定對得到 id；?? 只是讓型別成立
+function withRealTourIds(reply: AssistantReply, idFor: TourCodes['idFor']): AssistantReply {
+  return { ...reply, tourIds: reply.tourIds.map((tourCode) => idFor(tourCode) ?? tourCode) }
+}
+
 function fallback(failure: AnswerFailure, common: Pick<Answer, 'handoffReason' | 'usage'>): Answer {
   return {
     ...common,
@@ -154,7 +161,14 @@ function fallback(failure: AnswerFailure, common: Pick<Answer, 'handoffReason' |
 
 async function runToolLoop(input: AnswerInput): Promise<LoopResult> {
   const { createMessage, session, maxToolRounds } = input
-  const system = buildSystemPrompt(input)
+  const system = buildSystemPrompt({
+    ...input,
+    // 「最近看過的團」也用短編號，AI 才能直接拿去查細節
+    recentTours: input.recentTours.map(({ id, name }) => ({
+      id: session.tourCodes.codeFor(id),
+      name,
+    })),
+  })
   const messages: Anthropic.MessageParam[] = [
     ...input.history,
     { role: 'user', content: input.userText },

@@ -3,6 +3,7 @@ import { tourFilterSchema, type Catalog, type TourDetail, type TourSummary } fro
 import { z } from 'zod'
 import { resolveMonthCandidates } from './monthRule.js'
 import type { ToolResults } from './numberCheck.js'
+import { createTourCodes, TOUR_CODE_PATTERN, type TourCodes } from './tourCodes.js'
 
 // AI 可以呼叫的三個工具，全部唯讀：request_human 只記下「AI 要求轉真人」，
 // 真正改轉真人狀態由 Worker 在回覆通過檢查後做（AI 手上沒有任何寫入能力）
@@ -36,7 +37,9 @@ export const searchToursInputSchema = tourFilterSchema
     ),
   })
 
-export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
+export const getTourDetailInputSchema = z.strictObject({
+  tourId: z.string().regex(TOUR_CODE_PATTERN, '要填行程的 id，例如 T1'),
+})
 
 export const requestHumanInputSchema = z.strictObject({ reason: z.string().trim().min(1).max(100) })
 
@@ -68,7 +71,7 @@ export const toolDefinitions: Anthropic.Tool[] = [
   {
     name: 'get_tour_detail',
     description:
-      '查詢單一行程的細節：行程內容、每日行程、可報名梯次（日期、價格、剩餘名額）。tourId 必須是 search_tours 結果或「最近看過的團」裡的 id。',
+      '查詢單一行程的細節：行程內容、每日行程、可報名梯次（日期、價格、剩餘名額）。tourId 必須是 search_tours 結果或「最近看過的團」裡的 id，例如 T1。',
     input_schema: toInputSchema(getTourDetailInputSchema),
   },
   {
@@ -98,6 +101,8 @@ export type ToolSession = {
   runTool: (name: string, input: unknown) => Promise<ToolCallOutcome>
   // 這一輪工具查到的所有資料。renderReply、數字檢查、ID 檢查都只看這裡
   toolResults: Required<ToolResults>
+  // 行程短編號對照。AI 只看得到短編號，程式其他地方都用資料庫 id
+  tourCodes: TourCodes
   // AI 呼叫 request_human 時給的原因；沒呼叫是 null
   handoffReason: () => string | null
 }
@@ -111,6 +116,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     searchedYearMonths: [],
     searchedYears: [],
   }
+  const tourCodes = createTourCodes()
   let requestedHandoffReason: string | null = null
 
   // 同一團出現在兩個年月時只留第一筆（今年那筆，也就是較近的梯次）。
@@ -177,7 +183,10 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
       rememberTours(tours)
       // 沒有月份條件時，空結果也回一組（yearMonth: null），讓 AI 知道「查過了、沒有」
       if (tours.length > 0 || yearMonth === null) {
-        const group: SearchGroup = { yearMonth, tours: tours.map(tourForModel) }
+        const group: SearchGroup = {
+          yearMonth,
+          tours: tours.map((tour) => tourForModel(tour, tourCodes)),
+        }
         groups.push(
           yearOnly === undefined ? group : { yearMonth, year: yearOnly, tours: group.tours },
         )
@@ -187,14 +196,15 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     return groups
   }
 
-  async function getTourDetail({ tourId }: { tourId: string }): Promise<ToolCallOutcome> {
-    const detail = await catalog.getTourDetail(tourId)
+  async function getTourDetail(input: { tourId: string }): Promise<ToolCallOutcome> {
+    const tourId = tourCodes.idFor(input.tourId)
+    const detail = tourId === undefined ? null : await catalog.getTourDetail(tourId)
     if (!detail) return { content: JSON.stringify({ found: false }), isError: false }
 
     if (!toolResults.details.some((known) => known.id === detail.id)) {
       toolResults.details.push(detail)
     }
-    return { content: JSON.stringify(detailForModel(detail)), isError: false }
+    return { content: JSON.stringify(detailForModel(detail, tourCodes)), isError: false }
   }
 
   // 只記錄，不寫資料庫：這時還不知道最後回覆會不會通過檢查
@@ -216,7 +226,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     }
   }
 
-  return { runTool, toolResults, handoffReason: () => requestedHandoffReason }
+  return { runTool, toolResults, tourCodes, handoffReason: () => requestedHandoffReason }
 }
 
 type SearchGroup = {
@@ -251,9 +261,9 @@ async function withValidInput<Schema extends z.ZodType>(
 }
 
 // 給 AI 看的行程欄位：只放判斷需要的，不放圖片網址等雜訊
-function tourForModel(tour: TourSummary) {
+function tourForModel(tour: TourSummary, tourCodes: TourCodes) {
   return {
-    id: tour.id,
+    id: tourCodes.codeFor(tour.id),
     name: tour.name,
     area: tour.area,
     country: tour.country,
@@ -270,9 +280,9 @@ function tourForModel(tour: TourSummary) {
   }
 }
 
-function detailForModel(detail: TourDetail) {
+function detailForModel(detail: TourDetail, tourCodes: TourCodes) {
   return {
-    id: detail.id,
+    id: tourCodes.codeFor(detail.id),
     name: detail.name,
     days: detail.days,
     description: detail.description,

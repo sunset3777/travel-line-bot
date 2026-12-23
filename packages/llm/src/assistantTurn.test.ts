@@ -55,7 +55,7 @@ describe('answerMessage', () => {
   it('工具 → 最後回覆：價格由程式組字，不是 AI 寫的', async () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'search_tours', { area: '歐洲', month: 1 }),
-      finalReply({ intent: 'search_tours', message: '幫您找到 1 團：', tourIds: ['t1'] }),
+      finalReply({ intent: 'search_tours', message: '幫您找到 1 團：', tourIds: ['T1'] }),
     )
     const { input } = setup(createMessage)
 
@@ -71,7 +71,7 @@ describe('answerMessage', () => {
   it('第二次呼叫 Claude 時帶上 AI 的工具請求和工具結果', async () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'search_tours', { month: 1 }),
-      finalReply({ intent: 'search_tours', message: '', tourIds: ['t1'] }),
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['T1'] }),
     )
     const { input } = setup(createMessage)
 
@@ -170,7 +170,7 @@ describe('answerMessage', () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'request_human', { reason: '詢問取消費用' }),
       // 編了一個沒查過的行程 id → unknown_tour_id
-      finalReply({ intent: 'handoff', message: '', tourIds: ['t9'] }),
+      finalReply({ intent: 'handoff', message: '', tourIds: ['T9'] }),
     )
     const { input } = setup(createMessage)
 
@@ -242,7 +242,7 @@ describe('answerMessage', () => {
   it('累加每一輪的 token 用量（成本追蹤）', async () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'search_tours', {}),
-      finalReply({ intent: 'search_tours', message: '', tourIds: ['t1'] }),
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['T1'] }),
     )
     const { input } = setup(createMessage)
 
@@ -258,8 +258,8 @@ describe('answerMessage：查過細節的單一團改用細節卡', () => {
   it('AI 查了細節但 intent 填 search_tours → 顯示所有梯次，intent 回 tour_detail', async () => {
     const createMessage = fakeClaude(
       toolCall('call-1', 'search_tours', { place: '北海道' }),
-      toolCall('call-2', 'get_tour_detail', { tourId: TOUR_ID }),
-      finalReply({ intent: 'search_tours', message: '出發日期如下', tourIds: [TOUR_ID] }),
+      toolCall('call-2', 'get_tour_detail', { tourId: 'T1' }),
+      finalReply({ intent: 'search_tours', message: '出發日期如下', tourIds: ['T1'] }),
     )
     const session = createToolSession({
       catalog: {
@@ -329,12 +329,82 @@ describe('answerMessage：FAQ 短編號', () => {
   })
 })
 
+describe('answerMessage：行程短編號', () => {
+  const TOUR_ID = '33333333-3333-4333-8333-333333333333'
+
+  function setupWithRecentTour(createMessage: CreateMessage) {
+    const { input } = setup(createMessage)
+    const session = createToolSession({
+      catalog: {
+        searchTours: async () => [makeTourSummary({ id: TOUR_ID })],
+        getTourDetail: async (tourId) =>
+          tourId === TOUR_ID ? makeTourDetail({ id: TOUR_ID }) : null,
+      },
+      today: '2026-12-10',
+      recordSearch: async () => {},
+    })
+    return { ...input, session, recentTours: [{ id: TOUR_ID, name: '北歐極光' }] }
+  }
+
+  it('AI 從頭到尾看不到資料庫的長 id，只看到 T1；最後的 reply 換回真正的 id', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', {}),
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['T1'] }),
+    )
+
+    const answer = await answerMessage(setupWithRecentTour(createMessage))
+
+    const everythingSent = JSON.stringify(createMessage.mock.calls.map(([params]) => params))
+    expect(everythingSent).not.toContain(TOUR_ID)
+    expect(everythingSent).toContain('北歐極光｜id: T1')
+    expect(answer.failure).toBeUndefined()
+    expect(answer.reply?.tourIds).toEqual([TOUR_ID])
+  })
+
+  it('「最近看過的團」的編號可以直接查細節（追問「那團」）', async () => {
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'get_tour_detail', { tourId: 'T1' }),
+      finalReply({ intent: 'tour_detail', message: '', tourIds: ['T1'] }),
+    )
+
+    const answer = await answerMessage(setupWithRecentTour(createMessage))
+
+    expect(answer).toMatchObject({ intent: 'tour_detail', reply: { tourIds: [TOUR_ID] } })
+  })
+
+  it('最近看過、但這一輪沒查過的團不能直接介紹（價格、名額可能變了）', async () => {
+    const createMessage = fakeClaude(
+      finalReply({ intent: 'search_tours', message: '', tourIds: ['T1'] }),
+    )
+
+    const answer = await answerMessage(setupWithRecentTour(createMessage))
+
+    expect(answer.failure).toBe('unknown_tour_id')
+  })
+
+  it.each(['27900', TOUR_ID])('AI 回的不是短編號（%s）→ unknown_tour_id', async (tourId) => {
+    // eval 發現（2026-12-23）：AI 把價格 27900 寫進 tourIds
+    const createMessage = fakeClaude(
+      toolCall('call-1', 'search_tours', {}),
+      finalReply({ intent: 'search_tours', message: '', tourIds: [tourId, 'T1'] }),
+    )
+
+    const answer = await answerMessage(setupWithRecentTour(createMessage))
+
+    expect(answer).toMatchObject({ text: FALLBACK_TEXT, failure: 'unknown_tour_id' })
+  })
+})
+
 describe('answerMessage：回傳實際顯示的行程', () => {
   it('AI 給 6 團、要的團排第 6 個 → reply.tourIds 只有前 5 團（第 6 團不算有介紹）', async () => {
     const tourIds = ['a1', 'a2', 'a3', 'a4', 'a5', 'wanted']
     const createMessage = fakeClaude(
       toolCall('call-1', 'search_tours', {}),
-      finalReply({ intent: 'search_tours', message: '', tourIds }),
+      finalReply({
+        intent: 'search_tours',
+        message: '',
+        tourIds: ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
+      }),
     )
     const session = createToolSession({
       catalog: {
