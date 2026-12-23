@@ -43,6 +43,10 @@ export const requestHumanInputSchema = z.strictObject({ reason: z.string().trim(
 export const NOTHING_FOUND_HINT =
   '沒有符合的可報名行程（可能已額滿或沒有出團）。不要換條件重查，直接用 search_tours、tourIds 空陣列回覆旅客目前沒有。'
 
+// 標籤要完全相同才查得到，但 AI 不知道資料庫有哪些標籤，猜錯就是 0 筆
+export const TAGS_IGNORED_HINT =
+  '沒有完全符合 tags 的行程，以下是拿掉 tags、只看其他條件的結果。先看名稱和簡介：有旅客要找的團就照常介紹，要細節就用 get_tour_detail 查；都不符合就說明沒有符合這項特色的團，不要說這些團有這項特色。'
+
 export type SearchToursInput = z.output<typeof searchToursInputSchema>
 
 // zod schema → 給 Claude 看的 JSON Schema。用同一份 schema 產生，避免「告訴 AI 的」和「實際檢查的」不一致
@@ -132,6 +136,35 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
     // 只有 period 沒有月份：查整年
     const yearOnly = month === undefined ? periodYear : undefined
 
+    for (const yearMonth of yearMonths) {
+      if (yearMonth !== null) toolResults.searchedYearMonths.push(yearMonth)
+    }
+    if (yearOnly !== undefined) toolResults.searchedYears.push(yearOnly)
+
+    let groups = await searchByPeriod(filter, yearMonths, yearOnly)
+    let hint: string | undefined
+
+    // eval 發現：問「瑞士冰河列車」時 AI 用 tags: ['冰河列車'] 查（資料的標籤是「景觀列車」），
+    // 查到 0 筆就說沒有這團。標籤查不到時由程式拿掉標籤再查一次，不靠 AI 猜對
+    const { tags, ...filterWithoutTags } = filter
+    if (isEveryGroupEmpty(groups) && tags?.length) {
+      groups = await searchByPeriod(filterWithoutTags, yearMonths, yearOnly)
+      hint = TAGS_IGNORED_HINT
+    }
+    // 全部查無結果：直接叫 AI 停止重查。eval 發現首爾團額滿查不到時，AI 會一直換條件重查，用完工具輪數
+    if (isEveryGroupEmpty(groups)) hint = NOTHING_FOUND_HINT
+
+    await recordSearch(input)
+    const content = hint === undefined ? { groups } : { groups, hint }
+    return { content: JSON.stringify(content), isError: false }
+  }
+
+  // 每個年月（或整年、不限時間）各查一次，查到的行程記進 toolResults
+  async function searchByPeriod(
+    filter: Omit<SearchToursInput, 'month' | 'period'>,
+    yearMonths: (string | null)[],
+    yearOnly: number | undefined,
+  ): Promise<SearchGroup[]> {
     const groups: SearchGroup[] = []
     for (const yearMonth of yearMonths) {
       const searchFilter =
@@ -141,8 +174,6 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
             ? { ...filter, year: yearOnly }
             : filter
       const tours = await catalog.searchTours(searchFilter)
-      if (yearMonth !== null) toolResults.searchedYearMonths.push(yearMonth)
-      if (yearOnly !== undefined) toolResults.searchedYears.push(yearOnly)
       rememberTours(tours)
       // 沒有月份條件時，空結果也回一組（yearMonth: null），讓 AI 知道「查過了、沒有」
       if (tours.length > 0 || yearMonth === null) {
@@ -153,11 +184,7 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
       }
     }
 
-    await recordSearch(input)
-    // 全部查無結果：直接叫 AI 停止重查。eval 發現首爾團額滿查不到時，AI 會一直換條件重查，用完工具輪數
-    const nothingFound = groups.every((group) => group.tours.length === 0)
-    const content = nothingFound ? { groups, hint: NOTHING_FOUND_HINT } : { groups }
-    return { content: JSON.stringify(content), isError: false }
+    return groups
   }
 
   async function getTourDetail({ tourId }: { tourId: string }): Promise<ToolCallOutcome> {
@@ -197,6 +224,10 @@ type SearchGroup = {
   // 只有 period、沒有月份時才有：系統換算出來的年份
   year?: number
   tours: ReturnType<typeof tourForModel>[]
+}
+
+function isEveryGroupEmpty(groups: SearchGroup[]): boolean {
+  return groups.every((group) => group.tours.length === 0)
 }
 
 // 今年／明年 → 西元年。跟月份規則一樣由程式用「台北今天」算，AI 不碰年份
