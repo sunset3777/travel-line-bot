@@ -14,7 +14,7 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 
 - `packages/core`：資料表定義、migration、唯讀查詢函式、seed 腳本
 - 資料表：`tours`、`tour_departures`、`itinerary_days`、`faqs`
-- 6–10 團範例行程（參考官網／agenttour）、10–15 題範例 FAQ
+- 20 團已發布的範例行程（原 6–10 團，2026-12-23 擴充：第二批路線參考市面上常見的團體行程）、10–15 題範例 FAQ
 - 指令：`pnpm db:migrate`、`pnpm db:seed`
 
 不做（之後的里程碑）：
@@ -159,6 +159,6 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 ## 驗收條件
 
 - [ ] `pnpm db:up && pnpm db:migrate && pnpm db:seed` 在乾淨環境可一次成功
-- [ ] 6–10 團範例行程、10–15 題 FAQ 寫入資料庫
+- [ ] 20 團範例行程、10–15 題 FAQ 寫入資料庫
 - [ ] 查詢函式的整合測試全部通過（含額滿、已取消、未發布、當天出發等邊界）
 - [ ] `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test` 通過，CI 綠燈

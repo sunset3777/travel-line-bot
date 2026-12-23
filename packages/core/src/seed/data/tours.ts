@@ -1,9 +1,8 @@
 import type { SeedTour } from '../types.js'
+import { moreSeedTours } from './moreTours.js'
+import { OFFICIAL_SITE } from './officialSite.js'
 
 // 範例行程：參考歐爵官網的分類自編，價格、名額、梯次都是範例值（畫面要標示「範例資料」）
-// 官網沒有固定的行程網址，officialUrl 先連到該分類頁
-
-const OFFICIAL = 'http://www.oldjazz.com.tw/webeip/HT00606'
 
 export const seedTours: SeedTour[] = [
   {
@@ -20,7 +19,7 @@ export const seedTours: SeedTour[] = [
     summary: '搭破冰船看鄂霍次克海流冰，入住阿寒湖溫泉，品嘗三大蟹吃到飽。',
     description:
       '冬季限定的道東之旅：網走搭極光號破冰船、阿寒湖溫泉鄉、摩周湖與屈斜路湖雪景，最後一晚住札幌市區方便逛街。',
-    officialUrl: `${OFFICIAL}/jptour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/jptour2.asp`,
     isHot: true,
     itinerary: [
       {
@@ -68,7 +67,7 @@ export const seedTours: SeedTour[] = [
     summary: '河口湖遠眺富士山、輕井澤王子購物廣場、淺草與台場自由逛。',
     description:
       '經典關東五日：河口湖溫泉飯店看富士山、忍野八海、輕井澤舊銀座與王子購物廣場，最後一天東京自由活動。',
-    officialUrl: `${OFFICIAL}/jptour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/jptour2.asp`,
     isPromo: true,
     itinerary: [
       {
@@ -111,7 +110,7 @@ export const seedTours: SeedTour[] = [
     summary: '含半天滑雪教學與雪具租借，愛寶樂園、弘大明洞逛到底。',
     description:
       '冬季親子首選：江原道滑雪場半天教學、愛寶樂園一日、景福宮穿韓服，晚上明洞與弘大自由逛街。（範例：全部梯次已額滿）',
-    officialUrl: `${OFFICIAL}/jptour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/jptour2.asp`,
     itinerary: [
       {
         title: '高雄 → 首爾',
@@ -153,7 +152,7 @@ export const seedTours: SeedTour[] = [
     summary: '巴拿山黃金佛手橋、會安古城燈籠夜、美溪沙灘五星度假村。',
     description:
       '高雄直飛峴港，住海景五星度假村。巴拿山纜車與黃金橋、會安古城放水燈、山茶半島與五行山，含越式按摩一次。',
-    officialUrl: `${OFFICIAL}/sasiatour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/sasiatour2.asp`,
     isPromo: true,
     itinerary: [
       { title: '高雄 → 峴港', spots: ['美溪沙灘'], meals: '晚', hotel: '峴港海景五星度假村或同級' },
@@ -197,7 +196,7 @@ export const seedTours: SeedTour[] = [
     summary: '水上市場、大皇宮、芭達雅珊瑚島，含兩次泰式按摩。',
     description:
       '曼谷大皇宮與臥佛寺、丹能莎朵水上市場、芭達雅珊瑚島玩水，安排兩次泰式按摩與河畔夜市。（範例：含一個已取消梯次）',
-    officialUrl: `${OFFICIAL}/sasiatour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/sasiatour2.asp`,
     itinerary: [
       {
         title: '高雄 → 曼谷',
@@ -255,7 +254,7 @@ export const seedTours: SeedTour[] = [
     summary: '搭冰河列車、登少女峰，順遊新天鵝堡與德國聖誕市集。',
     description:
       '瑞士冰河列車一等艙、少女峰登山鐵道、策馬特遠眺馬特洪峰、琉森湖，德國段安排新天鵝堡與慕尼黑聖誕市集。',
-    officialUrl: `${OFFICIAL}/eurtour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/eurtour2.asp`,
     isHot: true,
     itinerary: [
       { title: '高雄 → 蘇黎世（夜宿機上）', spots: ['高雄小港機場'], meals: '機上', hotel: '機上' },
@@ -332,7 +331,7 @@ export const seedTours: SeedTour[] = [
     summary: '米佛峽灣遊船、庫克山國家公園、羅托魯瓦地熱與毛利文化。',
     description:
       '北島羅托魯瓦地熱公園與毛利文化村、哈比村電影場景；南島皇后鎮、米佛峽灣遊船、庫克山與蒂卡波湖星空。',
-    officialUrl: `${OFFICIAL}/austour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/austour2.asp`,
     itinerary: [
       { title: '高雄 → 奧克蘭（夜宿機上）', spots: ['高雄小港機場'], meals: '機上', hotel: '機上' },
       {
@@ -404,7 +403,7 @@ export const seedTours: SeedTour[] = [
     summary: '基隆港上船免搭飛機，停靠那霸與石垣島，船上吃住玩全包。',
     description:
       '從基隆港出發的五天四夜郵輪，內側艙兩人一室，船上三餐與表演免費。停靠沖繩那霸（國際通自由逛）與石垣島（川平灣玻璃船）。',
-    officialUrl: `${OFFICIAL}/cruise2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/cruise2.asp`,
     itinerary: [
       { title: '基隆港登船', spots: ['基隆港'], meals: '晚', hotel: '郵輪內側艙' },
       { title: '沖繩那霸', spots: ['國際通', '首里城'], meals: '早／午／晚', hotel: '郵輪內側艙' },
@@ -440,7 +439,7 @@ export const seedTours: SeedTour[] = [
     summary: '搭觀光列車遊花東縱谷，入住知本溫泉，品嘗池上便當。',
     description:
       '高雄出發搭鳴日號觀光列車，遊太魯閣、清水斷崖、池上伯朗大道，晚上入住知本溫泉飯店。',
-    officialUrl: `${OFFICIAL}/twtour.asp`,
+    officialUrl: `${OFFICIAL_SITE}/twtour.asp`,
     itinerary: [
       {
         title: '高雄 → 花蓮',
@@ -462,6 +461,7 @@ export const seedTours: SeedTour[] = [
       { departInDays: 56, price: 9500, totalSeats: 40, seatsLeft: 40 },
     ],
   },
+  ...moreSeedTours,
   {
     slug: 'europe-italy-draft',
     name: '義大利全覽（草稿）',
@@ -473,7 +473,7 @@ export const seedTours: SeedTour[] = [
     tags: ['世界遺產'],
     summary: '尚未發布的草稿行程，用來確認 Bot 不會查到未發布的資料。',
     description: '草稿：內容待補。',
-    officialUrl: `${OFFICIAL}/eurtour2.asp`,
+    officialUrl: `${OFFICIAL_SITE}/eurtour2.asp`,
     status: 'draft',
     itinerary: [
       { title: '待補', spots: [], meals: '', hotel: '' },
