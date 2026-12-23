@@ -11,7 +11,7 @@ import type { ToolResults } from './numberCheck.js'
 // search_tours：沿用 core 的篩選條件，只把 month 換成「1～12 的數字」，年份由月份規則決定
 // 地點三個欄位加 describe：說明會跟著 JSON Schema 給 AI 看。
 // eval 發現 AI 會把「歐洲」填進 region（應該是 area），查到 0 筆就說沒有團
-const { area, country, region } = tourFilterSchema.shape
+const { area, country, region, promoOnly } = tourFilterSchema.shape
 // year 也拿掉：AI 不能直接填年份，只能用 period 說「今年／明年」，由程式換算（跟月份規則同一個理由）
 export const searchToursInputSchema = tourFilterSchema
   .omit({ month: true, year: true, limit: true })
@@ -29,6 +29,11 @@ export const searchToursInputSchema = tourFilterSchema
       .describe(
         '旅客說「今年」填 this_year、「明年」填 next_year；沒提到就不要填。不要自己換算成年份',
       ),
+    // 實測「最近打折的行程」：沒有這個條件時 AI 拿 tags: ['打折'] 去查，查到 0 筆就說沒有優惠。
+    // 資料只有「是不是優惠」，沒有原價和折扣，所以一併告訴 AI 不要寫折扣
+    promoOnly: promoOnly.describe(
+      '旅客問打折、特價、優惠、促銷的行程時填 true，不要用 tags 查；沒提到就不要填。結果的 isPromo 是 true 代表優惠行程。系統沒有原價和折扣資料，只能說是優惠行程，不要說打幾折、省多少',
+    ),
   })
 
 export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
@@ -259,6 +264,7 @@ function tourForModel(tour: TourSummary) {
     summary: tour.summary,
     priceFrom: tour.priceFrom,
     nextDepartDate: tour.nextDeparture.departDate,
+    isPromo: tour.isPromo,
     isSample: tour.isSample,
   }
 }
@@ -275,6 +281,7 @@ function detailForModel(detail: TourDetail) {
       price: departure.price,
       seatsLeft: departure.seatsLeft,
     })),
+    isPromo: detail.isPromo,
     isSample: detail.isSample,
   }
 }

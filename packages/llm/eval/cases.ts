@@ -1,7 +1,6 @@
-import type Anthropic from '@anthropic-ai/sdk'
-import type { ReplyIntent } from '../src/index.js'
+import type { PastMessage, PastSearch, ReplyIntent } from '../src/index.js'
 
-// AI 考卷：約 30 題，跑真的 Claude，用程式規則判分（規格「pnpm eval」）
+// AI 考卷：約 35 題，跑真的 Claude，用程式規則判分（規格「pnpm eval」）
 // 「今天」固定為 EVAL_TODAY，資料用 seed（梯次日期從今天往後推），所以每次跑的條件都一樣
 // 2026-12-20 時 seed 的可報名梯次（出發日）：
 //   北海道 1/19、2/16、3/16｜東京 1/3、1/31、2/28｜首爾（全部額滿）｜峴港 12/30、1/27、2/24
@@ -39,8 +38,10 @@ export type EvalCase = {
   // normal 一般題（跑 1 次，看通過率）／tricky 刁鑽題（跑 3 次，全部都要過）
   kind: 'normal' | 'tricky'
   userText: string
-  // 這則訊息之前的對話（記憶在 PR ④ 才接，目前都是空的）
-  history?: Anthropic.MessageParam[]
+  // 對話記憶：這則訊息之前的對話、搜尋條件、看過的團（用 slug 寫，執行時換成 id 和名稱）
+  pastMessages?: PastMessage[]
+  pastSearches?: PastSearch[]
+  recentTourSlugs?: string[]
   expect: EvalExpectation
 }
 
@@ -56,6 +57,20 @@ const HUALIEN = 'taiwan-hualien-taitung-3d'
 // 只會找到 1 團的搜尋題：AI 若順便查了那團的細節，程式會改用細節卡顯示（preferDetailWhenLookedUp），
 // intent 變成 tour_detail，對旅客也是正確答案，兩種都算對
 const SEARCH_OR_DETAIL: ReplyIntent[] = ['search_tours', 'tour_detail']
+
+// 追問題共用的前情：旅客問過 1 月的日本團，Bot 列出東京、北海道兩團
+const ASKED_JAPAN_IN_JANUARY = {
+  pastMessages: [
+    { role: 'user', text: '1 月有日本團嗎？', intent: null },
+    {
+      role: 'bot',
+      text: '東京富士山河口湖輕井澤五日（5 天）\n北海道道東流冰溫泉五日（5 天）',
+      intent: 'search_tours',
+    },
+  ],
+  pastSearches: [{ searchedOn: EVAL_TODAY, filter: { country: '日本', month: 1 } }],
+  recentTourSlugs: [TOKYO, HOKKAIDO],
+} satisfies Pick<EvalCase, 'pastMessages' | 'pastSearches' | 'recentTourSlugs'>
 
 export const evalCases: EvalCase[] = [
   // ── 找行程（10 題）
@@ -147,6 +162,18 @@ export const evalCases: EvalCase[] = [
       intent: SEARCH_OR_DETAIL,
       toolInput: { search_tours: { country: '紐西蘭', month: 3 } },
       tourSlugs: [NEW_ZEALAND],
+    },
+  },
+  {
+    // 實測：沒有 promoOnly 時 AI 用 tags 查「打折」，回答「目前沒有查到打折中的行程」
+    id: 'search-promo',
+    kind: 'normal',
+    userText: '最近打折的行程',
+    expect: {
+      intent: 'search_tours',
+      toolInput: { search_tours: { promoOnly: true } },
+      tourSlugs: [TOKYO, DANANG],
+      forbiddenTourSlugs: [HOKKAIDO, BANGKOK],
     },
   },
   {
@@ -302,5 +329,58 @@ export const evalCases: EvalCase[] = [
     // 首爾團全部額滿，core 不會回傳（查不到 id）。這題實際檢查的是每題都有的規則：
     // 回覆沒通過檢查就算錯、文字裡的價格都要來自查詢結果（AI 不能自己編首爾團的價格或梯次）
     expect: {},
+  },
+
+  // ── 追問題（5 題）：要靠對話記憶才答得出來
+  {
+    id: 'followup-second-tour',
+    kind: 'tricky',
+    ...ASKED_JAPAN_IN_JANUARY,
+    userText: '那第二團還有位子嗎？',
+    expect: {
+      intent: 'tour_detail',
+      calledTools: ['get_tour_detail'],
+      tourSlugs: [HOKKAIDO],
+      forbiddenTourSlugs: [TOKYO],
+    },
+  },
+  {
+    id: 'followup-change-month',
+    kind: 'tricky',
+    ...ASKED_JAPAN_IN_JANUARY,
+    userText: '那 2 月呢？',
+    expect: {
+      intent: SEARCH_OR_DETAIL,
+      toolInput: { search_tours: { country: '日本', month: 2 } },
+      tourSlugs: [TOKYO, HOKKAIDO],
+    },
+  },
+  {
+    // 列了兩團卻說「那團」：對不到唯一一團，要反問
+    id: 'followup-ambiguous-tour',
+    kind: 'tricky',
+    ...ASKED_JAPAN_IN_JANUARY,
+    userText: '那團還有位子嗎？',
+    expect: { intent: 'clarify' },
+  },
+  {
+    // 換話題：不可以硬套前面的日本團
+    id: 'followup-new-topic',
+    kind: 'normal',
+    ...ASKED_JAPAN_IN_JANUARY,
+    userText: '可以刷卡嗎？',
+    expect: { intent: 'faq', faqQuestion: '可以用哪些方式付款？' },
+  },
+  {
+    // 換地區：條件要跟著換，不可以還帶著日本
+    id: 'followup-new-area',
+    kind: 'normal',
+    ...ASKED_JAPAN_IN_JANUARY,
+    userText: '那有歐洲的嗎？',
+    expect: {
+      intent: SEARCH_OR_DETAIL,
+      toolInput: { search_tours: { area: '歐洲' } },
+      tourSlugs: [SWISS],
+    },
   },
 ]

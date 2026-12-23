@@ -47,6 +47,8 @@ export function createAskAssistant(deps: AskAssistantDependencies) {
       faqs: await deps.catalog.listFaqs(),
       // 資料庫存的是 tourId（加上看過的時間），llm 只要 id 和名稱
       recentTours: request.recentTours.map(({ tourId, name }) => ({ id: tourId, name })),
+      // 對話記憶在下一個 PR 接上
+      recentSearches: [],
       today,
       isBusinessHours: isBusinessHours(request.now),
     })

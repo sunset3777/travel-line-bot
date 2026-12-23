@@ -20,6 +20,8 @@ export const tourFilterSchema = z.strictObject({
   maxPrice: z.number().int().positive().optional(),
   days: z.number().int().min(1).max(60).optional(),
   tags: z.array(z.string().trim().min(1).max(20)).max(10).optional(),
+  // 只看有優惠標記的行程。false 等於沒填（AI 常把沒用到的布林參數傳成 false）
+  promoOnly: z.boolean().optional(),
   limit: z.number().int().min(1).max(20).default(10),
 })
 

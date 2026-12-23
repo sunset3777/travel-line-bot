@@ -69,6 +69,13 @@ describe('toolDefinitions', () => {
     })
   })
 
+  it('search_tours 的 promoOnly 有說明：旅客會說打折、特價，且不能用 tags 查', () => {
+    const properties = toolDefinitions[0]?.input_schema.properties
+    expect(properties).toMatchObject({
+      promoOnly: { type: 'boolean', description: expect.stringMatching(/打折.*tags/) },
+    })
+  })
+
   it('search_tours 加了說明後，空字串仍視為沒填', async () => {
     const { session, searchTours } = setup()
 
@@ -252,6 +259,20 @@ describe('search_tours', () => {
     expect(JSON.parse(outcome.content).groups[0].yearMonth).toBeNull()
   })
 
+  it('promoOnly 傳給查詢，結果標出哪團有優惠（實測「最近打折的行程」答沒有）', async () => {
+    const { session, searchTours, recordSearch } = setup()
+    searchTours.mockResolvedValueOnce([makeTourSummary({ id: 't-promo', isPromo: true })])
+
+    const outcome = await session.runTool('search_tours', { promoOnly: true })
+
+    expect(searchTours).toHaveBeenCalledWith({ promoOnly: true })
+    expect(recordSearch).toHaveBeenCalledWith({ promoOnly: true })
+    expect(JSON.parse(outcome.content).groups[0].tours[0]).toMatchObject({
+      id: 't-promo',
+      isPromo: true,
+    })
+  })
+
   it('同一團今年、明年同月都有梯次 → toolResults 只留今年那筆（日期和價格來自同一筆）', async () => {
     const { session } = setup({ '2026-12': ['t-same'], '2027-12': ['t-same'] })
 
@@ -307,6 +328,15 @@ describe('get_tour_detail', () => {
     expect(outcome.isError).toBe(false)
     expect(JSON.parse(outcome.content).id).toBe(TOUR_ID)
     expect(session.toolResults.details.map((detail) => detail.id)).toEqual([TOUR_ID])
+  })
+
+  it('細節也標出有沒有優惠（旅客問「這團有打折嗎」）', async () => {
+    const { session, getTourDetail } = setup()
+    getTourDetail.mockResolvedValueOnce(makeTourDetail({ id: TOUR_ID, isPromo: true }))
+
+    const outcome = await session.runTool('get_tour_detail', { tourId: TOUR_ID })
+
+    expect(JSON.parse(outcome.content).isPromo).toBe(true)
   })
 
   it('找不到 → 告訴 AI 找不到（不是錯誤）', async () => {

@@ -6,6 +6,7 @@ import {
   messageMentionsAnyPrice,
   messageMentionsToolPrice,
   messageNumbersAreKnown,
+  messagePricesAreReal,
   type ToolResults,
 } from './numberCheck.js'
 import {
@@ -79,13 +80,16 @@ export function renderReply(input: RenderInput): RenderedReply {
   }
 }
 
-// AI 的 message 不超過字數、數字都查得到才保留；不然整段丟掉，只送程式組的內容
+// AI 的 message 不超過字數、數字都查得到、金額都是真的價格才保留；不然整段丟掉，只送程式組的內容
 // （eval 發現 AI 會在 message 裡把所有梯次寫一遍而超過字數，卡片本來就會列出，丟掉 message 即可）
 function checkedMessage(input: RenderInput): { message: string; messageDropped: boolean } {
   const message = input.reply.message.trim()
   if (message.length > MESSAGE_MAX_LENGTH) return { message: '', messageDropped: true }
   const knownNumbers = collectKnownNumbers(input.toolResults)
-  if (messageNumbersAreKnown(message, knownNumbers)) return { message, messageDropped: false }
+  const isTrustworthy =
+    messageNumbersAreKnown(message, knownNumbers) &&
+    messagePricesAreReal(message, input.toolResults)
+  if (isTrustworthy) return { message, messageDropped: false }
   return { message: '', messageDropped: true }
 }
 
@@ -97,6 +101,10 @@ function joinParagraphs(paragraphs: string[]): string {
 function pickInReplyOrder<T extends { id: string }>(tourIds: string[], items: T[]): T[] {
   return [...new Set(tourIds)].flatMap((tourId) => items.filter((item) => item.id === tourId))
 }
+
+// 團名那一行的樣子，例：'北歐極光（10 天）（範例資料）'，第 1 組是 '北歐極光（10 天）'。
+// 對話記憶用它從舊回覆挑出團名（chatMemory.ts），改 tourTitle 的格式要一起改
+export const TOUR_TITLE_PATTERN = new RegExp(`^(.+（\\d+ 天）)(?:${SAMPLE_DATA_LABEL})?$`)
 
 function tourTitle(tour: { name: string; days: number; isSample: boolean }): string {
   const sampleLabel = tour.isSample ? SAMPLE_DATA_LABEL : ''

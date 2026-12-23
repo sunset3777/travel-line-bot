@@ -1,8 +1,14 @@
-import { and, eq, lt, lte, ne, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import type { Database } from '../db/client.js'
 import { chatLogs, lineUsers, searchHistory, type RecentTour } from '../db/schema.js'
 import { keepUnexpiredTours, mergeRecentTours } from './recentTours.js'
-import { subtractHours } from './timeWindow.js'
+import { subtractDays, subtractHours } from './timeWindow.js'
+
+// 給 AI 的對話記憶範圍（規格「對話記憶」）
+const MAX_RECENT_MESSAGES = 20
+const RECENT_MESSAGE_DAYS = 7
+const MAX_RECENT_SEARCHES = 10
+const RECENT_SEARCH_DAYS = 30
 
 export type UserMessage = { userId: string; webhookEventId: string; textMasked: string }
 
@@ -14,6 +20,11 @@ export type BotReply = Omit<
   inReplyToId: string
   replyStatus: NonNullable<(typeof chatLogs.$inferInsert)['replyStatus']>
 }
+
+// 之前的一則對話。text 是遮罩版；intent 只有 Bot 回覆才有
+export type RecentMessage = Pick<typeof chatLogs.$inferSelect, 'role' | 'intent'> & { text: string }
+
+export type RecentSearch = { filter: Record<string, unknown>; searchedAt: Date }
 
 // AI 問答的讀寫函式。Worker 只透過這裡存取 line_users、search_history、chat_logs
 // 規格：docs/specs/ai-qa.md
@@ -121,6 +132,51 @@ export function createChatStore(db: Database) {
     })
   }
 
+  /**
+   * 最近 7 天、最多 20 則對話，由舊到新，不含現在這一則（currentMessageId）。
+   * Bot 回覆只留旅客有收到、而且回答成功的：沒送到的旅客沒看過，「系統忙碌中」對理解對話沒幫助。
+   */
+  async function listRecentMessages(
+    userId: string,
+    currentMessageId: string,
+    now: Date,
+  ): Promise<RecentMessage[]> {
+    const isAnsweredReply = and(
+      inArray(chatLogs.replyStatus, ['replied', 'pushed']),
+      isNull(chatLogs.failure),
+    )
+    const newestFirst = await db
+      .select({ role: chatLogs.role, text: chatLogs.textMasked, intent: chatLogs.intent })
+      .from(chatLogs)
+      .where(
+        and(
+          eq(chatLogs.userId, userId),
+          ne(chatLogs.id, currentMessageId),
+          gte(chatLogs.createdAt, subtractDays(now, RECENT_MESSAGE_DAYS)),
+          or(eq(chatLogs.role, 'user'), isAnsweredReply),
+        ),
+      )
+      // 先由新到舊才能用 limit 留下最新的 20 則，最後再反轉成對話的順序
+      .orderBy(desc(chatLogs.createdAt))
+      .limit(MAX_RECENT_MESSAGES)
+    return newestFirst.reverse()
+  }
+
+  /** 最近 30 天、最多 10 筆搜尋條件，新的在前 */
+  async function listRecentSearches(userId: string, now: Date): Promise<RecentSearch[]> {
+    return db
+      .select({ filter: searchHistory.filter, searchedAt: searchHistory.createdAt })
+      .from(searchHistory)
+      .where(
+        and(
+          eq(searchHistory.userId, userId),
+          gte(searchHistory.createdAt, subtractDays(now, RECENT_SEARCH_DAYS)),
+        ),
+      )
+      .orderBy(desc(searchHistory.createdAt))
+      .limit(MAX_RECENT_SEARCHES)
+  }
+
   async function recordBotReply(reply: BotReply): Promise<void> {
     await db.insert(chatLogs).values({ ...reply, role: 'bot' })
   }
@@ -131,6 +187,8 @@ export function createChatStore(db: Database) {
     recordSearch,
     requestHandoff,
     listRecentTours,
+    listRecentMessages,
+    listRecentSearches,
     saveShownTours,
     recordBotReply,
   }

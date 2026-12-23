@@ -56,17 +56,18 @@ Worker（concurrency 1）
 
 ### AI 可呼叫的工具（全部唯讀，參數用 zod 驗證）
 
-| 工具              | 參數                                                                                                                                                               | 底層                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`period`（`this_year`／`next_year`，旅客說今年／明年時填）、`maxPrice`、`days`、`type`、`tags`，皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
-| `get_tour_detail` | `tourId`（uuid）                                                                                                                                                   | `catalog.getTourDetail`（已含可報名梯次）                           |
-| `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                         | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
+| 工具              | 參數                                                                                                                                                                                                    | 底層                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `search_tours`    | `area`、`country`、`region`、`month`（**1–12，不含年份**）、`period`（`this_year`／`next_year`，旅客說今年／明年時填）、`maxPrice`、`days`、`type`、`tags`、`promoOnly`（旅客問打折、特價時填），皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
+| `get_tour_detail` | `tourId`（uuid）                                                                                                                                                                                        | `catalog.getTourDetail`（已含可報名梯次）                           |
+| `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                                                              | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
 - `search_tours` 帶 `tags` 卻全部查無結果時，程式拿掉 `tags`、保留其他條件再查一次，並用 `hint` 告訴 AI「沒有完全符合 tags 的行程」。原因：標籤要完全相同才查得到，AI 不知道有哪些標籤（例：旅客說「冰河列車」，資料的標籤是「景觀列車」）。搜尋紀錄仍存 AI 原本的參數。
 - `search_tours` 全部查無結果時（含拿掉 `tags` 後），回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有（避免用完工具輪數）。
 - 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。清單用短編號 `F1`、`F2`…（依 FAQ 順序），程式再對回資料庫 id（AI 抄 UUID 容易抄錯）。
 - 參數驗證失敗 → 回 `tool_result` 錯誤訊息給 AI，不丟例外。
+- `search_tours`、`get_tour_detail` 的結果都附 `isPromo`。資料只有「是不是優惠」，沒有原價和折扣，AI 只能說是優惠行程，不能說打幾折（規則寫在 `promoOnly` 的參數說明）。
 
 #### 月份規則（「看資料決定」）
 
@@ -136,9 +137,9 @@ type AssistantReply = {
 
 - A（一般旅遊常識，每則都加）：「以上為 AI 整理的一般資訊，僅供參考，可能不是最新內容。簽證、入境、天氣、匯率等請以官方公告為準，本社不負相關責任。」
 - B（`search_tours`、`tour_detail` 結尾）：「價格與名額以報名時為準。」
-- C（歡迎訊息，M1 已有歡迎訊息，M3 補上）：「本帳號由 AI 協助回覆，內容僅供參考，報名細節以專人確認為準。」
+- C（試用須知 `TRIAL_NOTICE`，加好友或解除封鎖時，接在歡迎訊息後面當第二則）：說明行程、價格、名額是範例且不能真的報名；回覆由 AI 產生，僅供參考；對話會保存並用 AI 分析來改善，請不要輸入個人資料。全文在 `packages/llm/src/replyTexts.ts`。換成真實行程、開放報名時要改寫。
 
-**數字檢查**：`search_tours`、`tour_detail`、`clarify` 的 `message` 裡若出現數字（含國字數字），每個數字都必須出現在本輪工具結果中；否則丟掉 `message`，只送程式組的內容。`general_travel` 的 `message` 不得出現本輪工具結果中的價格，也不得出現任何金額（「數字＋元／塊」或 `NT$`，含國字；先把全形轉半形再檢查，例如「０元」「ＮＴ＄０」），否則改送「建議由專人確認」。`tour_detail` 的 `tourIds` 必須有本輪 `get_tour_detail` 查到的團，否則視為格式錯誤（`missing_tour_detail`）。
+**數字檢查**：`search_tours`、`tour_detail`、`clarify` 的 `message` 裡若出現數字（含國字數字），每個數字都必須出現在本輪工具結果中；否則丟掉 `message`，只送程式組的內容。其中的金額（「數字＋元／塊」或 `$` 後面的數字，含國字、全形）還必須是本輪查到的真實價格：查到幾團、剩幾位、年份雖然也在工具結果裡，但不能當價格（例：「只要 0 元」「只要 1 元」要丟掉）。`general_travel` 的 `message` 不得出現本輪工具結果中的價格，也不得出現任何金額（「數字＋元／塊」或 `NT$`，含國字；先把全形轉半形再檢查，例如「０元」「ＮＴ＄０」），否則改送「建議由專人確認」。`tour_detail` 的 `tourIds` 必須有本輪 `get_tour_detail` 查到的團，否則視為格式錯誤（`missing_tour_detail`）。
 
 上面所有價格、日期、名額都來自本輪 `packages/core` 查詢結果，不來自記憶。
 
@@ -154,8 +155,24 @@ type AssistantReply = {
 ## 對話記憶（給 AI 的內容）
 
 1. **最近對話**：`chat_logs` 中該使用者最近 20 則、7 天內，**遮罩版文字**，依時間排序；不含工具結果與價格。
-2. **搜尋紀錄**：`search_history` 最近 10 筆、30 天內，格式如「12/03 歐洲｜12 月｜10 萬以內」。
+   - 不含現在這一則；Bot 回覆只放旅客有收到、而且回答成功的（`replied`／`pushed` 且 `failure` 為 null）。
+   - 介紹行程的回覆（`search_tours`、`tour_detail`）只留「編號＋團名（天數）」，價格、日期、名額、每日行程、AI 的說明都不放；其他意圖照原文。
+   - 旅客的訊息沒有得到回答時補一句「（這則訊息沒有回覆成功）」，AI 才不會把舊問題一起回答。
+2. **搜尋紀錄**：`search_history` 最近 10 筆、30 天內，格式如「12/03 歐洲｜12 月｜10 萬以內」（台北日期）；「今年／明年」換成搜尋當天算出的年份。
 3. **最近看過的團**：`line_users.recent_tours`，回覆中實際介紹過的行程，最多 5 團、30 天，只存 ID 與名稱，不存價格。
+
+位置：對話放在 Claude 的 `messages`；看過的團（附 ID）和搜尋紀錄放在 System Prompt 會變的那一段（快取點之後）。整理的程式是 `packages/llm/src/chatMemory.ts`（純函式）。
+
+**追問怎麼處理**（寫在 System Prompt「接續前面的對話」）：
+
+| 旅客說                       | 處理                                                                               |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| 「第二團」「剛剛那團」       | 對照最近一次列出的編號找到團名，用「最近看過的團」的 ID 查細節；不在清單裡就先搜尋 |
+| 「那團」但剛才列了好幾團     | 對不到唯一一團 → `clarify`，不猜                                                   |
+| 只補條件（「那 2 月呢？」）  | 沿用上一次的搜尋條件，只改旅客提到的那一項，重新搜尋                               |
+| 換地區（「那有歐洲的嗎？」） | 地點條件換掉，不帶著原本的國家                                                     |
+| 換話題（「可以刷卡嗎？」）   | 不沿用任何搜尋條件                                                                 |
+| 問剛才那團的價格、日期、名額 | 一律重新用工具查，不可以靠前面的對話回答                                           |
 
 ## 個資遮罩（`maskPii`，純函式）
 
@@ -251,9 +268,11 @@ type AssistantReply = {
 
 ## pnpm eval
 
-- 位置：`packages/llm/eval/`。題目 `cases.ts`（約 30 題：找行程、行程細節、FAQ 各約 7 題，刁鑽題約 9 題）。
+- 位置：`packages/llm/eval/`。題目 `cases.ts`（37 題：找行程、行程細節、FAQ 共 23 題，刁鑽題 9 題，追問題 5 題）。
 - 手動執行，不進 CI。開始前印出題數與預估花費，輸入 `y` 才跑。
 - 使用固定測試資料（seed）與固定「今天」。
+- 追問題要先有前情：`cases.ts` 直接寫好之前的對話（`pastMessages`）、搜尋條件（`pastSearches`）、看過的團（`recentTourSlugs`，執行時換成 ID），經過同一個 `buildHistory` 整理，不讀寫 `chat_logs`。
+- 追問題 5 題：問第二團、只換月份、指代不清要反問（這 3 題算刁鑽題的標準，跑 3 次全過）；換話題、換地區（一般題標準，跑 1 次）。
 - 判分全用程式規則，每題可檢查：呼叫了哪些工具、工具參數、`intent`、`tourIds`／`faqId`、回覆裡的價格是否都來自 DB、是否呼叫 `request_human`、耗時。
 - 及格：刁鑽題每題跑 3 次全過、全部須通過；一般題通過率 ≥ 90%。
 - 結果存 `packages/llm/eval/results/<時間>.json`（不提交），印出總表與總花費。
@@ -284,7 +303,11 @@ type AssistantReply = {
    - 4b `feat/ai-job`：`apps/bot` 的 `handleAiJob(job, deps)`：呼叫 `maskPii`（遮罩後才寫 chat_logs、送 Claude）、逾時、Reply／Push、忙碌訊息，全用假 deps 測
    - 4c `feat/bot-queue`：BullMQ 佇列與 Worker、Webhook 改丟佇列、輸入中動畫、全站上限（Redis）
 5. `feat/bot-menu`：按鈕版查行程＋FAQ（不用 AI；規格 docs/specs/bot-menu.md），排在 bot-queue 之後
-6. `feat/chat-memory`：組對話記憶
+6. 對話記憶，拆成 4 個 PR（2026-12-22）
+   - 6a `feat/chat-memory-store`：`packages/core` 讀最近對話、搜尋紀錄
+   - 6b `feat/chat-memory-prompt`：`packages/llm` 整理成 AI 看的內容、System Prompt 加追問規則
+   - 6c `feat/chat-memory-eval`：eval 加 5 題追問題
+   - 6d `feat/chat-memory`：Worker 接上
 7. `feat/pii-mask`：`maskPii` 純函式與測試（2026-12-22 提前到 bot-queue 之前；Worker 還沒建，所以「接上 Worker」併入 `feat/bot-queue`：Worker 第 2 步就用 `maskPii`）
 
 ## 待確認

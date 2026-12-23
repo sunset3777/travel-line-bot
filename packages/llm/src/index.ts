@@ -27,6 +27,7 @@ export {
   type ToolDependencies,
   type ToolSession,
 } from './tools.js'
+export { buildHistory, type PastMessage, type PastSearch } from './chatMemory.js'
 export { buildSystemPrompt, type SystemPromptInput } from './systemPrompt.js'
 export {
   answerMessage,

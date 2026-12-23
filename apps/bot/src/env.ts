@@ -20,6 +20,15 @@ const serverEnvSchema = z.object({
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 })
 
+// pnpm tunnel 另外需要的：有填 ngrok 金鑰就用 ngrok（固定網址），沒填用 Cloudflare 快速 Tunnel
+const tunnelEnvSchema = serverEnvSchema.extend({
+  NGROK_AUTHTOKEN: z
+    .string()
+    .trim()
+    .optional()
+    .transform((authtoken) => authtoken || undefined),
+})
+
 // Worker 另外需要資料庫、Claude 和 AI 設定（預設值見 docs/specs/ai-qa.md「設定值」）
 const workerEnvSchema = serverEnvSchema.extend({
   DATABASE_URL: requiredString('DATABASE_URL'),
@@ -46,11 +55,16 @@ const workerEnvSchema = serverEnvSchema.extend({
 })
 
 export type Env = z.infer<typeof serverEnvSchema>
+export type TunnelEnv = z.infer<typeof tunnelEnvSchema>
 export type WorkerEnv = z.infer<typeof workerEnvSchema>
 
 // 啟動時檢查環境變數：缺少就直接報錯，不要等到執行一半才壞掉
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   return parseEnv(serverEnvSchema, source)
+}
+
+export function loadTunnelEnv(source: NodeJS.ProcessEnv = process.env): TunnelEnv {
+  return parseEnv(tunnelEnvSchema, source)
 }
 
 export function loadWorkerEnv(source: NodeJS.ProcessEnv = process.env): WorkerEnv {

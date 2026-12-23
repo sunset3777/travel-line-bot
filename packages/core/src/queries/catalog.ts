@@ -62,6 +62,7 @@ export function createCatalog(db: Database, options: CatalogOptions = {}) {
     if (filter.type) conditions.push(eq(tours.type, filter.type))
     if (filter.days) conditions.push(eq(tours.days, filter.days))
     if (filter.tags?.length) conditions.push(arrayContains(tours.tags, filter.tags))
+    if (filter.promoOnly) conditions.push(eq(tours.isPromo, true))
     if (filter.maxPrice) conditions.push(lte(tourDepartures.price, filter.maxPrice))
     if (filter.month) {
       const { start, end } = monthRange(filter.month)

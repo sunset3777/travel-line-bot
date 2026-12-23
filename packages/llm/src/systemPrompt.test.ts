@@ -12,6 +12,8 @@ describe('buildSystemPrompt', () => {
     faqs,
     today: '2026-12-10',
     isBusinessHours: true,
+    recentTours: [{ id: 'tour-1', name: '北歐極光' }],
+    recentSearches: [{ searchedOn: '2026-12-03', filter: { area: '歐洲' } }],
   })
 
   it('分兩段：固定內容在前並設快取，每次會變的內容在後', () => {
@@ -36,8 +38,20 @@ describe('buildSystemPrompt', () => {
     expect(contextBlock?.text).toContain('上班時間')
   })
 
+  it('對話記憶放在會變的內容，不能進快取段（每位旅客都不一樣）', () => {
+    expect(contextBlock?.text).toContain('北歐極光｜id: tour-1')
+    expect(contextBlock?.text).toContain('12/03 歐洲')
+    expect(fixedBlock?.text).not.toContain('北歐極光')
+  })
+
   it('同樣的 FAQ 產生一模一樣的固定內容（快取才會命中）', () => {
-    const [again] = buildSystemPrompt({ faqs, today: '2027-01-01', isBusinessHours: false })
+    const [again] = buildSystemPrompt({
+      faqs,
+      today: '2027-01-01',
+      isBusinessHours: false,
+      recentTours: [],
+      recentSearches: [],
+    })
     expect(again?.text).toBe(fixedBlock?.text)
   })
 
@@ -47,6 +61,7 @@ describe('buildSystemPrompt', () => {
     ['取消退費轉真人', 'request_human'],
     ['每日行程由系統顯示', 'message 不要列出每天的行程'],
     ['指代不明回 clarify', 'clarify'],
+    ['追問時不能靠記憶報價', '每次都要重新用工具查'],
     ['handoff 前要先呼叫工具', 'intent 用 handoff 前一定要先呼叫 request_human'],
     ['問某一團的日期名額要查細節', '要先用 get_tour_detail 查，intent 用 tour_detail'],
   ])('規則：%s', (_label, keyword) => {
