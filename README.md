@@ -57,52 +57,77 @@ flowchart TB
 
 Webhook 和 AI 分成兩個程序。AI 回答要好幾秒，但 LINE 要求 Webhook 盡快回應，所以 Webhook 只負責驗證和排隊，由 Worker 在背景處理。
 
-### 旅客問行程時，發生了什麼事
+### 旅客傳訊息到收到回覆
+
+黃色是判斷，紫色是 AI 做的事，橘色是沒辦法正常回答時的處理。
 
 ```mermaid
-sequenceDiagram
-    actor User as 旅客
-    participant LINE as LINE 平台
-    participant Bot as Webhook
-    participant Queue as 佇列
-    participant Worker as AI Worker
-    participant Claude as Claude API
-    participant DB as PostgreSQL
+flowchart TB
+    Start([旅客傳 LINE 訊息]) --> Signature{簽章正確？}
+    Signature -->|否| Reject[拒絕請求]
+    Signature -->|是| Enqueue[排入佇列<br/>先回 LINE 200]
+    Enqueue --> Mask[Worker 取出訊息<br/>遮罩個資]
+    Mask --> Duplicate{處理過同一則？}
+    Duplicate -->|是| Skip[略過，不重複回覆]
+    Duplicate -->|否| Limit{今天還有次數？}
+    Limit -->|否| LimitReply[回覆次數已達上限]
+    Limit -->|是| Memory[讀取對話記憶]
+    Memory --> Ask[AI 理解問題]
+    Ask --> NeedData{需要查行程？}
+    NeedData -->|是，最多 3 輪| Query[(程式驗證條件後<br/>查詢 PostgreSQL)]
+    Query -->|查詢結果| Ask
+    NeedData -->|否| Draft[AI 回傳意圖<br/>與行程編號]
+    Draft --> Valid{程式檢查通過？}
+    Valid -->|否| Fallback[請旅客找專人]
+    Valid -->|是| Render[程式填入<br/>價格、日期、名額]
+    Render --> Done([旅客收到回覆])
 
-    User->>LINE: 1 月有日本團嗎？
-    LINE->>Bot: 傳送事件
-    Bot->>Bot: 驗證簽章
-    Bot->>Queue: 排入工作
-    Bot-->>LINE: 200 OK
-    Queue->>Worker: 取出工作
-    Worker->>Worker: 遮罩個資
-    Worker->>DB: 存訊息、讀對話記憶
-    Worker->>Claude: 問題＋對話記憶
-    loop 最多 3 輪
-        Claude-->>Worker: 要求查行程（日本、1 月）
-        Worker->>DB: 驗證參數後查詢
-        DB-->>Worker: 行程、價格、名額
-        Worker->>Claude: 查詢結果
-    end
-    Claude-->>Worker: 意圖＋行程編號
-    Worker->>Worker: 檢查回覆，由程式填入價格與名額
-    Worker->>LINE: 送出回覆
-    LINE->>User: 顯示行程
-    Worker->>DB: 記錄回覆
+    classDef edge fill:#f0fdf4,stroke:#4ade80,color:#1e1e2e
+    classDef step fill:#f0f9ff,stroke:#38bdf8,color:#1e1e2e
+    classDef ai fill:#f5f3ff,stroke:#a78bfa,color:#1e1e2e
+    classDef check fill:#fefce8,stroke:#facc15,color:#1e1e2e
+    classDef stop fill:#fff7ed,stroke:#fb923c,color:#1e1e2e
+    class Start,Done edge
+    class Enqueue,Mask,Memory,Query,Render step
+    class Ask,Draft ai
+    class Signature,Duplicate,Limit,NeedData,Valid check
+    class Reject,Skip,LimitReply,Fallback stop
 ```
 
-AI 不會直接連到資料庫。它只能提出「想查什麼」，由 Worker 驗證參數後代為查詢。
+AI 不會直接連到資料庫。它只能提出「想查什麼」，由程式驗證條件後代為查詢。整個過程超過 20 秒，就回覆「系統忙碌中」。
 
 ### 旅行社上架行程（規劃中）
 
+<details>
+<summary>展開流程圖</summary>
+
 ```mermaid
-flowchart LR
-    Staff([旅行社人員]) -.->|登入| Form[填寫行程<br/>梯次、價格、名額]
-    Form -.-> Check{資料驗證}
-    Check -.->|不通過| Form
-    Check -.->|存成草稿| DB[(PostgreSQL)]
-    DB -.->|確認後發布| Live[Bot 查得到<br/>這個行程]
+flowchart TB
+    Start([進入管理後台]) --> Login{已登入？}
+    Login -->|否| LoginPage[前往登入頁]
+    LoginPage --> Login
+    Login -->|是| Fill[填寫行程<br/>梯次、價格、名額]
+    Fill --> Valid{資料正確？}
+    Valid -->|有誤| Error[顯示要修正的欄位]
+    Error --> Fill
+    Valid -->|無誤| Preview[預覽行程]
+    Preview --> Publish{要發布嗎？}
+    Publish -->|先不要| SaveDraft([存成草稿<br/>旅客看不到])
+    Publish -->|發布| Save[(寫入 PostgreSQL)]
+    Save --> Done([Bot 查得到行程])
+
+    classDef edge fill:#f0fdf4,stroke:#4ade80,color:#1e1e2e
+    classDef step fill:#f0f9ff,stroke:#38bdf8,color:#1e1e2e
+    classDef ai fill:#f5f3ff,stroke:#a78bfa,color:#1e1e2e
+    classDef check fill:#fefce8,stroke:#facc15,color:#1e1e2e
+    classDef stop fill:#fff7ed,stroke:#fb923c,color:#1e1e2e
+    class Start,SaveDraft,Done edge
+    class Fill,Preview,Save step
+    class Login,Valid,Publish check
+    class LoginPage,Error stop
 ```
+
+</details>
 
 後台和 Bot 會共用同一個資料庫，所以行程發布後，Bot 下一次查詢就會用到新資料，不需要重新訓練 AI 或改程式。Bot 現在就只查「已發布」的行程，草稿不會被旅客看到。
 
