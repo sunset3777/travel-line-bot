@@ -68,6 +68,7 @@ try {
   })
   const catalog = createCatalog(db, { today: () => EVAL_TODAY })
   const faqs = await catalog.listFaqs()
+  const places = await catalog.listPlaces()
   const tourBySlug = await loadToursBySlug(catalog, evalCases)
   const context: JudgeContext = {
     tourIdBySlug: new Map([...tourBySlug].map(([slug, tour]) => [slug, tour.id])),
@@ -109,6 +110,7 @@ try {
           userText: evalCase.userText,
           history: buildHistory(evalCase.pastMessages ?? []),
           faqs,
+          places,
           recentTours: (evalCase.recentTourSlugs ?? []).flatMap(
             (slug) => tourBySlug.get(slug) ?? [],
           ),

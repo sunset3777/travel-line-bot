@@ -9,19 +9,18 @@ import type { ToolResults } from './numberCheck.js'
 // 參數一律先用 zod 驗證；驗證失敗回錯誤訊息給 AI 讓它重試，不丟例外
 
 // search_tours：沿用 core 的篩選條件，只把 month 換成「1～12 的數字」，年份由月份規則決定
-// 地點三個欄位加 describe：說明會跟著 JSON Schema 給 AI 看。
-// eval 發現 AI 會把「歐洲」填進 region（應該是 area），查到 0 筆就說沒有團
-const { area, country, region, promoOnly } = tourFilterSchema.shape
+// 地點只留 area 和 place。country、region 不給 AI：一團只記得下一個國家、一個地區，
+// AI 又不知道資料庫用什麼詞，實測問「東京」（資料是關東）、「德國」（資料是瑞士）都查到 0 筆
+const { area, place, promoOnly } = tourFilterSchema.shape
 // year 也拿掉：AI 不能直接填年份，只能用 period 說「今年／明年」，由程式換算（跟月份規則同一個理由）
 export const searchToursInputSchema = tourFilterSchema
-  // place 先不給 AI：下一步會用它取代 country、region
-  .omit({ month: true, year: true, limit: true, place: true })
+  .omit({ month: true, year: true, limit: true, country: true, region: true })
   .extend({
     // area 的值跟著 seed 資料寫死；業主新增大區時要一起改（之後可改成從資料庫讀）
     area: area.describe('大區域，只能填：東北亞、東南亞、歐洲、紐澳、郵輪、國內'),
-    country: country.describe('國家，例如：日本、韓國、瑞士、紐西蘭'),
-    region: region.describe(
-      '國家裡的地區，例如：北海道、首爾、峴港。旅客說「歐洲」「東南亞」這種大區域要填 area，不是 region',
+    // 不用 enum 限制：旅客問的地方清單沒有時，要讓 AI 照實填、查到 0 筆，而不是被迫選一個相近的
+    place: place.describe(
+      '國家、地區、城市或景點，只填一個、最具體的。從系統提示的「地點清單」選，寫法不同、外文、錯字都換成清單上的寫法。清單真的沒有，就填旅客說的地名，不要換成別的地方。「歐洲」「東南亞」這種大區域填 area',
     ),
     month: z.number().int().min(1).max(12).optional(),
     period: z
@@ -42,7 +41,7 @@ export const getTourDetailInputSchema = z.strictObject({ tourId: z.uuid() })
 export const requestHumanInputSchema = z.strictObject({ reason: z.string().trim().min(1).max(100) })
 
 export const NOTHING_FOUND_HINT =
-  '沒有符合的可報名行程（可能已額滿或沒有出團）。不要換條件重查，直接用 search_tours、tourIds 空陣列回覆旅客目前沒有。'
+  '沒有符合的可報名行程（可能已額滿或沒有出團）。不要換條件重查，直接用 search_tours、tourIds 空陣列回覆旅客目前沒有查到，需要的話可以請專人確認。不要因此呼叫 request_human。'
 
 // 標籤要完全相同才查得到，但 AI 不知道資料庫有哪些標籤，猜錯就是 0 筆
 export const TAGS_IGNORED_HINT =
@@ -259,6 +258,7 @@ function tourForModel(tour: TourSummary) {
     area: tour.area,
     country: tour.country,
     region: tour.region,
+    destinations: tour.destinations,
     days: tour.days,
     type: tour.type,
     tags: tour.tags,

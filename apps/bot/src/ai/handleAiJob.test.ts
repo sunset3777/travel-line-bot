@@ -92,7 +92,7 @@ describe('handleAiJob：正常回答', () => {
   it('讀出這位旅客的對話記憶交給 AI，之前的對話不含現在這一則', async () => {
     const deps = createDeps()
     const recentMessages = [{ role: 'user' as const, text: '有日本團嗎？', intent: null }]
-    const recentSearches = [{ filter: { country: '日本' }, searchedAt: RECEIVED_AT }]
+    const recentSearches = [{ filter: { place: '日本' }, searchedAt: RECEIVED_AT }]
     deps.chatStore.listRecentMessages.mockResolvedValue(recentMessages)
     deps.chatStore.listRecentSearches.mockResolvedValue(recentSearches)
     await handleAiJob(job, deps)

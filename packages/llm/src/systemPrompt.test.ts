@@ -10,6 +10,7 @@ const faqs = [
 describe('buildSystemPrompt', () => {
   const [fixedBlock, contextBlock] = buildSystemPrompt({
     faqs,
+    places: ['日本', '東京'],
     today: '2026-12-10',
     isBusinessHours: true,
     recentTours: [{ id: 'tour-1', name: '北歐極光' }],
@@ -27,6 +28,11 @@ describe('buildSystemPrompt', () => {
     expect(fixedBlock?.text).not.toContain('faq-1')
     expect(fixedBlock?.text).toContain('F2｜簽證｜去日本要簽證嗎？')
     expect(fixedBlock?.text).not.toContain('不用')
+  })
+
+  it('固定內容放地點清單：AI 才知道資料庫用什麼詞，不用猜', () => {
+    expect(fixedBlock?.text).toContain('## 地點清單\n日本、東京')
+    expect(contextBlock?.text).not.toContain('地點清單')
   })
 
   it('固定內容不含今天日期（日期放進去，每天快取都會失效）', () => {
@@ -47,6 +53,7 @@ describe('buildSystemPrompt', () => {
   it('同樣的 FAQ 產生一模一樣的固定內容（快取才會命中）', () => {
     const [again] = buildSystemPrompt({
       faqs,
+      places: ['日本', '東京'],
       today: '2027-01-01',
       isBusinessHours: false,
       recentTours: [],

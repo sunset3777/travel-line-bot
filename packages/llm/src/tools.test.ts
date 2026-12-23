@@ -61,12 +61,14 @@ describe('toolDefinitions', () => {
     expect(properties).not.toHaveProperty('year')
   })
 
-  it('search_tours 的地點欄位有說明：大區域填 area，不是 region', () => {
+  it('search_tours 的地點只有 area 和 place：國家、地區、城市都從地點清單選，不分欄位猜', () => {
     const properties = toolDefinitions[0]?.input_schema.properties
     expect(properties).toMatchObject({
       area: { description: expect.stringContaining('歐洲') },
-      region: { description: expect.stringContaining('要填 area') },
+      place: { description: expect.stringMatching(/地點清單.*沒有/) },
     })
+    expect(properties).not.toHaveProperty('country')
+    expect(properties).not.toHaveProperty('region')
   })
 
   it('search_tours 的 promoOnly 有說明：旅客會說打折、特價，且不能用 tags 查', () => {
@@ -79,7 +81,7 @@ describe('toolDefinitions', () => {
   it('search_tours 加了說明後，空字串仍視為沒填', async () => {
     const { session, searchTours } = setup()
 
-    await session.runTool('search_tours', { area: '歐洲', region: '' })
+    await session.runTool('search_tours', { area: '歐洲', place: '' })
 
     expect(searchTours).toHaveBeenCalledWith({ area: '歐洲' })
   })
@@ -128,10 +130,10 @@ describe('search_tours', () => {
     const { session, searchTours, recordSearch } = setup()
     searchTours.mockResolvedValueOnce([])
 
-    const outcome = await session.runTool('search_tours', { country: '瑞士', tags: ['冰河列車'] })
+    const outcome = await session.runTool('search_tours', { place: '瑞士', tags: ['冰河列車'] })
 
     expect(searchTours).toHaveBeenCalledTimes(2)
-    expect(searchTours).toHaveBeenLastCalledWith({ country: '瑞士' })
+    expect(searchTours).toHaveBeenLastCalledWith({ place: '瑞士' })
     const body = JSON.parse(outcome.content)
     expect(body.groups[0].tours[0].id).toBe('t-any')
     expect(body.hint).toBe(TAGS_IGNORED_HINT)
@@ -139,7 +141,7 @@ describe('search_tours', () => {
     expect(session.toolResults.tours.map((tour) => tour.id)).toEqual(['t-any'])
     // 搜尋紀錄存 AI 原本的參數，只寫一次
     expect(recordSearch).toHaveBeenCalledTimes(1)
-    expect(recordSearch).toHaveBeenCalledWith({ country: '瑞士', tags: ['冰河列車'] })
+    expect(recordSearch).toHaveBeenCalledWith({ place: '瑞士', tags: ['冰河列車'] })
   })
 
   it('標籤查得到 → 不重查，沒有 hint', async () => {
@@ -173,7 +175,7 @@ describe('search_tours', () => {
     const { session, searchTours } = setup()
     searchTours.mockResolvedValueOnce([])
 
-    await session.runTool('search_tours', { country: '南極', tags: [] })
+    await session.runTool('search_tours', { place: '南極', tags: [] })
 
     expect(searchTours).toHaveBeenCalledTimes(1)
   })
@@ -225,9 +227,9 @@ describe('search_tours', () => {
   it('沒有月份 → 查一次，yearMonth 是 null', async () => {
     const { session, searchTours } = setup()
 
-    const outcome = await session.runTool('search_tours', { country: '日本' })
+    const outcome = await session.runTool('search_tours', { place: '日本' })
 
-    expect(searchTours).toHaveBeenCalledWith({ country: '日本' })
+    expect(searchTours).toHaveBeenCalledWith({ place: '日本' })
     expect(JSON.parse(outcome.content).groups[0].yearMonth).toBeNull()
   })
 
@@ -260,7 +262,7 @@ describe('search_tours', () => {
   it('查到的行程累積到 toolResults（同一團不重複）', async () => {
     const { session } = setup()
 
-    await session.runTool('search_tours', { country: '日本' })
+    await session.runTool('search_tours', { place: '日本' })
     await session.runTool('search_tours', { area: '亞洲' })
 
     expect(session.toolResults.tours.map((tour) => tour.id)).toEqual(['t-any'])

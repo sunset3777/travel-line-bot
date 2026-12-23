@@ -42,6 +42,7 @@ function setup(createMessage: CreateMessage) {
     userText: '1 月有什麼歐洲團？',
     history: [],
     faqs,
+    places: ['芬蘭', '北歐'],
     recentTours: [],
     recentSearches: [],
     today: '2026-12-10',
@@ -256,7 +257,7 @@ describe('answerMessage：查過細節的單一團改用細節卡', () => {
 
   it('AI 查了細節但 intent 填 search_tours → 顯示所有梯次，intent 回 tour_detail', async () => {
     const createMessage = fakeClaude(
-      toolCall('call-1', 'search_tours', { region: '北海道' }),
+      toolCall('call-1', 'search_tours', { place: '北海道' }),
       toolCall('call-2', 'get_tour_detail', { tourId: TOUR_ID }),
       finalReply({ intent: 'search_tours', message: '出發日期如下', tourIds: [TOUR_ID] }),
     )

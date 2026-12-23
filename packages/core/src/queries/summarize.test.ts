@@ -7,6 +7,7 @@ const baseTour = {
   area: '東北亞',
   country: '日本',
   region: '北海道',
+  destinations: ['札幌'],
   days: 5,
   type: '團體',
   tags: [],
