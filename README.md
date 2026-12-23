@@ -37,18 +37,74 @@ Bot ：東京富士山河口湖輕井澤五日（5 天）（範例資料）
 
 ## 系統架構
 
+實線是已完成的部分，虛線是規劃中的後台。
+
 ```mermaid
 flowchart TB
-    User([旅客]) -->|文字訊息| LINE[LINE 平台]
+    User([旅客]) <-->|對話| LINE[LINE 平台]
     LINE -->|Webhook| Bot[Express<br/>驗證簽章]
-    Bot -->|排入佇列後回 200| Queue[(Redis<br/>BullMQ)]
-    Queue --> Worker[AI Worker<br/>遮罩個資、組對話記憶]
-    Worker <-->|理解問題、要求查詢| Claude[Claude API]
-    Worker <-->|查詢行程、存對話| DB[(PostgreSQL)]
-    Worker -->|檢查後由程式組字| LINE
+    Bot -->|排入佇列| Queue[(Redis<br/>BullMQ)]
+    Queue --> Worker[AI Worker]
+    Worker -->|回覆| LINE
+    Worker <-->|理解問題| Claude[Claude API]
+    Worker <-->|查行程、存對話| DB[(PostgreSQL)]
+    Staff([旅行社人員]) -.->|登入、上架行程| Admin[Next.js 後台<br/>規劃中]
+    Admin -.->|驗證後寫入| DB
+
+    classDef planned stroke-dasharray: 5 5
+    class Staff,Admin planned
 ```
 
 Webhook 和 AI 分成兩個程序。AI 回答要好幾秒，但 LINE 要求 Webhook 盡快回應，所以 Webhook 只負責驗證和排隊，由 Worker 在背景處理。
+
+### 旅客問行程時，發生了什麼事
+
+```mermaid
+sequenceDiagram
+    actor User as 旅客
+    participant LINE as LINE 平台
+    participant Bot as Webhook
+    participant Queue as 佇列
+    participant Worker as AI Worker
+    participant Claude as Claude API
+    participant DB as PostgreSQL
+
+    User->>LINE: 1 月有日本團嗎？
+    LINE->>Bot: 傳送事件
+    Bot->>Bot: 驗證簽章
+    Bot->>Queue: 排入工作
+    Bot-->>LINE: 200 OK
+    Queue->>Worker: 取出工作
+    Worker->>Worker: 遮罩個資
+    Worker->>DB: 存訊息、讀對話記憶
+    Worker->>Claude: 問題＋對話記憶
+    loop 最多 3 輪
+        Claude-->>Worker: 要求查行程（日本、1 月）
+        Worker->>DB: 驗證參數後查詢
+        DB-->>Worker: 行程、價格、名額
+        Worker->>Claude: 查詢結果
+    end
+    Claude-->>Worker: 意圖＋行程編號
+    Worker->>Worker: 檢查回覆，由程式填入價格與名額
+    Worker->>LINE: 送出回覆
+    LINE->>User: 顯示行程
+    Worker->>DB: 記錄回覆
+```
+
+AI 不會直接連到資料庫。它只能提出「想查什麼」，由 Worker 驗證參數後代為查詢。
+
+### 旅行社上架行程（規劃中）
+
+```mermaid
+flowchart LR
+    Staff([旅行社人員]) -.->|登入| Form[填寫行程<br/>梯次、價格、名額]
+    Form -.-> Check{資料驗證}
+    Check -.->|不通過| Form
+    Check -.->|存成草稿| DB[(PostgreSQL)]
+    DB -.->|確認後發布| Live[Bot 查得到<br/>這個行程]
+```
+
+後台和 Bot 會共用同一個資料庫，所以行程發布後，Bot 下一次查詢就會用到新資料，不需要重新訓練 AI 或改程式。Bot 現在就只查「已發布」的行程，草稿不會被旅客看到。
 
 ## 技術棧
 
