@@ -57,7 +57,7 @@ const searchCall = response(
 const finalReply = response(
   [
     textBlock(
-      JSON.stringify({ intent: 'search_tours', message: '幫您找到 1 團：', tourIds: [tour.id] }),
+      JSON.stringify({ intent: 'search_tours', message: '幫您找到 1 團：', tourIds: ['T1'] }),
     ),
   ],
   'end_turn',

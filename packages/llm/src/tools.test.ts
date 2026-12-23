@@ -6,6 +6,7 @@ import {
   TAGS_IGNORED_HINT,
   toolDefinitions,
   type ToolDependencies,
+  type ToolSession,
 } from './tools.js'
 import { makeTourDetail, makeTourSummary } from './test/fixtures.js'
 
@@ -100,7 +101,7 @@ describe('search_tours', () => {
     const body = JSON.parse(outcome.content)
     expect(body.groups).toHaveLength(1)
     expect(body.groups[0].yearMonth).toBe('2027-03')
-    expect(body.groups[0].tours[0].id).toBe('t-mar')
+    expect(body.groups[0].tours[0].id).toBe('T1')
   })
 
   it('今年、明年都有結果 → 兩組都回', async () => {
@@ -135,7 +136,7 @@ describe('search_tours', () => {
     expect(searchTours).toHaveBeenCalledTimes(2)
     expect(searchTours).toHaveBeenLastCalledWith({ place: '瑞士' })
     const body = JSON.parse(outcome.content)
-    expect(body.groups[0].tours[0].id).toBe('t-any')
+    expect(body.groups[0].tours[0].id).toBe('T1')
     expect(body.hint).toBe(TAGS_IGNORED_HINT)
     // 放寬後查到的團也要記住，AI 才能介紹、再查細節
     expect(session.toolResults.tours.map((tour) => tour.id)).toEqual(['t-any'])
@@ -189,7 +190,7 @@ describe('search_tours', () => {
     expect(searchTours).toHaveBeenCalledWith({ area: '歐洲', year: 2027 })
     const body = JSON.parse(outcome.content)
     expect(body.groups).toEqual([
-      { yearMonth: null, year: 2027, tours: [expect.objectContaining({ id: 't-any' })] },
+      { yearMonth: null, year: 2027, tours: [expect.objectContaining({ id: 'T1' })] },
     ])
     expect(session.toolResults.searchedYears).toEqual([2027])
   })
@@ -242,7 +243,7 @@ describe('search_tours', () => {
     expect(searchTours).toHaveBeenCalledWith({ promoOnly: true })
     expect(recordSearch).toHaveBeenCalledWith({ promoOnly: true })
     expect(JSON.parse(outcome.content).groups[0].tours[0]).toMatchObject({
-      id: 't-promo',
+      id: 'T1',
       isPromo: true,
     })
   })
@@ -297,10 +298,12 @@ describe('get_tour_detail', () => {
   it('找到 → 回細節，並累積到 toolResults.details', async () => {
     const { session } = setup()
 
-    const outcome = await session.runTool('get_tour_detail', { tourId: TOUR_ID })
+    const outcome = await session.runTool('get_tour_detail', {
+      tourId: session.tourCodes.codeFor(TOUR_ID),
+    })
 
     expect(outcome.isError).toBe(false)
-    expect(JSON.parse(outcome.content).id).toBe(TOUR_ID)
+    expect(JSON.parse(outcome.content).id).toBe('T1')
     expect(session.toolResults.details.map((detail) => detail.id)).toEqual([TOUR_ID])
   })
 
@@ -308,31 +311,37 @@ describe('get_tour_detail', () => {
     const { session, getTourDetail } = setup()
     getTourDetail.mockResolvedValueOnce(makeTourDetail({ id: TOUR_ID, isPromo: true }))
 
-    const outcome = await session.runTool('get_tour_detail', { tourId: TOUR_ID })
+    const outcome = await session.runTool('get_tour_detail', {
+      tourId: session.tourCodes.codeFor(TOUR_ID),
+    })
 
     expect(JSON.parse(outcome.content).isPromo).toBe(true)
   })
 
-  it('找不到 → 告訴 AI 找不到（不是錯誤）', async () => {
+  it.each([
+    ['編號對到的團已經下架', (session: ToolSession) => session.tourCodes.codeFor('removed-tour')],
+    ['沒給過 AI 的編號', () => 'T99'],
+  ])('找不到（%s）→ 告訴 AI 找不到（不是錯誤）', async (_label, getTourCode) => {
     const { session } = setup()
 
-    const outcome = await session.runTool('get_tour_detail', {
-      tourId: '22222222-2222-4222-8222-222222222222',
-    })
+    const outcome = await session.runTool('get_tour_detail', { tourId: getTourCode(session) })
 
     expect(outcome.isError).toBe(false)
     expect(JSON.parse(outcome.content)).toEqual({ found: false })
     expect(session.toolResults.details).toEqual([])
   })
 
-  it('tourId 不是 uuid → 參數錯誤，不查資料', async () => {
-    const { session, getTourDetail } = setup()
+  it.each(['北歐極光', '27900', TOUR_ID])(
+    'tourId 不是短編號（%s）→ 參數錯誤，不查資料',
+    async (tourId) => {
+      const { session, getTourDetail } = setup()
 
-    const outcome = await session.runTool('get_tour_detail', { tourId: '北歐極光' })
+      const outcome = await session.runTool('get_tour_detail', { tourId })
 
-    expect(outcome.isError).toBe(true)
-    expect(getTourDetail).not.toHaveBeenCalled()
-  })
+      expect(outcome.isError).toBe(true)
+      expect(getTourDetail).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('request_human', () => {

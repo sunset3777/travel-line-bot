@@ -59,7 +59,7 @@ Worker（concurrency 1）
 | 工具              | 參數                                                                                                                                                                                                              | 底層                                                                |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `search_tours`    | `area`、`place`（地名，從地點清單選）、`month`（**1–12，不含年份**）、`period`（`this_year`／`next_year`，旅客說今年／明年時填）、`maxPrice`、`days`、`type`、`tags`、`promoOnly`（旅客問打折、特價時填），皆選填 | `catalog.searchTours`（見下方「月份規則」）                         |
-| `get_tour_detail` | `tourId`（uuid）                                                                                                                                                                                                  | `catalog.getTourDetail`（已含可報名梯次）                           |
+| `get_tour_detail` | `tourId`（`T1`…）                                                                                                                                                                                                 | `catalog.getTourDetail`（已含可報名梯次）                           |
 | `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                                                                        | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
@@ -72,6 +72,8 @@ Worker（concurrency 1）
 - `search_tours` 帶 `tags` 卻全部查無結果時，程式拿掉 `tags`、保留其他條件再查一次，並用 `hint` 告訴 AI「沒有完全符合 tags 的行程」。原因：標籤要完全相同才查得到，AI 不知道有哪些標籤（例：旅客說「冰河列車」，資料的標籤是「景觀列車」）。搜尋紀錄仍存 AI 原本的參數。
 - `search_tours` 全部查無結果時（含拿掉 `tags` 後），回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有查到、需要可請專人確認（避免用完工具輪數；不說死，因為可能是資料漏填）。
 - 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。清單用短編號 `F1`、`F2`…（依 FAQ 順序），程式再對回資料庫 id（AI 抄 UUID 容易抄錯）。
+- 行程也用短編號 `T1`、`T2`…（依這則訊息裡第一次出現的順序，含「最近看過的團」），AI 看不到資料庫 id，程式再換回來。原因：實測 AI 一次回 4 個 UUID 時，把價格 `27900` 寫進 `tourIds`，整則回覆作廢。編號只在這一則訊息有效，所以 `chat_logs.tool_calls` 記到的 `tourId` 也是短編號，要看介紹了哪一團請看回覆文字。
+- `general_travel` 只給跟本社無關的旅遊常識。旅客要求改價、報假價時，AI 照常查那團，由程式顯示真正的價格；歸成一般常識會附上不相關的免責文字。
 - 參數驗證失敗 → 回 `tool_result` 錯誤訊息給 AI，不丟例外。
 - `search_tours`、`get_tour_detail` 的結果都附 `isPromo`。資料只有「是不是優惠」，沒有原價和折扣，AI 只能說是優惠行程，不能說打幾折（規則寫在 `promoOnly` 的參數說明）。
 
@@ -120,7 +122,7 @@ type AssistantReply = {
     | 'general_travel' // 一般旅遊常識（Demo 先放行觀察）
     | 'off_topic' // 與旅行社無關
   message: string // 說明文字；general_travel ≤ 200 字，其餘 ≤ 100 字（超過只丟掉 message，卡片照送）
-  tourIds: string[] // 要介紹的行程（不設上限，程式只顯示前 5 團）；必須出現在本輪工具結果中
+  tourIds: string[] // 要介紹的行程，AI 填短編號（T1…），程式換回資料庫 id（不設上限，程式只顯示前 5 團）；必須出現在本輪工具結果中
   faqId?: string // intent = faq 時必填，FAQ 清單的短編號（F1…）
 }
 ```
