@@ -135,6 +135,34 @@ describe('search_tours', () => {
     expect(recordSearch).toHaveBeenCalledWith({ country: '瑞士', tags: ['冰河列車'] })
   })
 
+  // 假的 catalog 跟資料庫一樣「完全相同才算符合」，行程與標籤取自 seed
+  it.each([
+    ['其他團、其他標籤：泡湯（資料是溫泉）', { country: '日本', tags: ['泡湯'] }, ['tokyo']],
+    ['多個標籤只錯一個', { country: '日本', tags: ['溫泉', '看富士山'] }, ['tokyo']],
+    ['只有標籤、沒有其他條件：列出全部讓 AI 判斷', { tags: ['泡湯'] }, ['tokyo', 'swiss']],
+    ['限制：地區填錯不會放寬（資料是關東）', { country: '日本', region: '東京' }, []],
+    ['限制：國家填錯不會放寬（瑞士德國雙國團的國家是瑞士）', { country: '德國' }, []],
+  ])('放寬的範圍 — %s', async (_label, input, expectedTourIds) => {
+    const { session, searchTours } = setup()
+    const tours = [
+      makeTourSummary({ id: 'tokyo', country: '日本', region: '關東', tags: ['溫泉', '富士山'] }),
+      makeTourSummary({ id: 'swiss', country: '瑞士', region: '阿爾卑斯', tags: ['景觀列車'] }),
+    ]
+    searchTours.mockImplementation(async ({ country, region, tags = [] }) =>
+      tours.filter(
+        (tour) =>
+          (!country || tour.country === country) &&
+          (!region || tour.region === region) &&
+          tags.every((tag) => tour.tags.includes(tag)),
+      ),
+    )
+
+    const outcome = await session.runTool('search_tours', input)
+
+    const [group] = JSON.parse(outcome.content).groups
+    expect(group.tours.map((tour: { id: string }) => tour.id)).toEqual(expectedTourIds)
+  })
+
   it('標籤查得到 → 不重查，沒有 hint', async () => {
     const { session, searchTours } = setup()
 
