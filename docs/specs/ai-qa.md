@@ -63,7 +63,8 @@ Worker（concurrency 1）
 | `request_human`   | `reason`（文字，≤ 100 字）                                                                                                                                                                              | 只記錄原因；回覆通過檢查後由 Worker 改 `line_users`（見「轉真人」） |
 
 - 原規劃的 `get_departures` 併入 `get_tour_detail`（core 的 `getTourDetail` 已回傳可報名梯次），少一個工具，減少 AI 選錯。
-- `search_tours` 全部查無結果時，回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有（避免用完工具輪數）。
+- `search_tours` 帶 `tags` 卻全部查無結果時，程式拿掉 `tags`、保留其他條件再查一次，並用 `hint` 告訴 AI「沒有完全符合 tags 的行程」。原因：標籤要完全相同才查得到，AI 不知道有哪些標籤（例：旅客說「冰河列車」，資料的標籤是「景觀列車」）。搜尋紀錄仍存 AI 原本的參數。
+- `search_tours` 全部查無結果時（含拿掉 `tags` 後），回傳多一個 `hint`：請 AI 不要換條件重查，直接回覆目前沒有（避免用完工具輪數）。
 - 原規劃的 `search_faq` 取消：FAQ 的「編號＋分類＋問題」放在 System Prompt，AI 直接回 `faqId`。清單用短編號 `F1`、`F2`…（依 FAQ 順序），程式再對回資料庫 id（AI 抄 UUID 容易抄錯）。
 - 參數驗證失敗 → 回 `tool_result` 錯誤訊息給 AI，不丟例外。
 - `search_tours`、`get_tour_detail` 的結果都附 `isPromo`。資料只有「是不是優惠」，沒有原價和折扣，AI 只能說是優惠行程，不能說打幾折（規則寫在 `promoOnly` 的參數說明）。
