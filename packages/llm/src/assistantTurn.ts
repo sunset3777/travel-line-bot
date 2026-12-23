@@ -50,6 +50,8 @@ export type AnswerInput = {
   // 之前的對話（buildHistory 組），放在這則訊息前面
   history: Anthropic.MessageParam[]
   faqs: Faq[]
+  // 資料庫裡有的地名，AI 查行程時從這裡選
+  places: string[]
   recentTours: RecentTour[]
   // 最近的搜尋條件，新的在前
   recentSearches: PastSearch[]

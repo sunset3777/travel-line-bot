@@ -64,8 +64,7 @@ const DESCRIBE_CONDITION: Record<
   (filter: SearchToursInput, searchedOn: string) => string | undefined
 > = {
   area: ({ area }) => area,
-  country: ({ country }) => country,
-  region: ({ region }) => region,
+  place: ({ place }) => place,
   type: ({ type }) => type,
   // 「明年」要用搜尋那天算：12/30 說的明年，到了 1/5 已經是今年
   period: ({ period }, searchedOn) =>

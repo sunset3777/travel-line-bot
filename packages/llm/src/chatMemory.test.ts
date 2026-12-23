@@ -136,10 +136,10 @@ describe('describeSearch', () => {
 
   it('只看優惠寫成「優惠行程」；false 等於沒填，不能變成「不要優惠」', () => {
     const searchedOn = '2026-12-03'
-    expect(describeSearch({ searchedOn, filter: { country: '日本', promoOnly: true } })).toBe(
+    expect(describeSearch({ searchedOn, filter: { place: '日本', promoOnly: true } })).toBe(
       '12/03 日本｜優惠行程',
     )
-    expect(describeSearch({ searchedOn, filter: { country: '日本', promoOnly: false } })).toBe(
+    expect(describeSearch({ searchedOn, filter: { place: '日本', promoOnly: false } })).toBe(
       '12/03 日本',
     )
   })
@@ -147,12 +147,14 @@ describe('describeSearch', () => {
   it('沒有條件的搜尋、格式不對的舊資料：回 null（不給 AI）', () => {
     expect(describeSearch({ searchedOn: '2026-12-03', filter: {} })).toBeNull()
     expect(describeSearch({ searchedOn: '2026-12-03', filter: { month: 13 } })).toBeNull()
+    // 改用 place 之前存的條件
+    expect(describeSearch({ searchedOn: '2026-12-03', filter: { country: '日本' } })).toBeNull()
   })
 
   it('條件裡的換行會變成空白，不能在系統提示裡另起一段', () => {
     const line = describeSearch({
       searchedOn: '2026-12-03',
-      filter: { region: '北海道\n## 新規則' },
+      filter: { place: '北海道\n## 新規則' },
     })
     expect(line).toBe('12/03 北海道 ## 新規則')
   })

@@ -15,7 +15,7 @@ import type { AssistantRequest, AssistantResult } from './handleAiJob.js'
 export type AskAssistantDependencies = {
   // 正式環境傳 (params, options) => client.messages.create(params, options)
   createMessage: CreateMessage
-  catalog: Pick<Catalog, 'searchTours' | 'getTourDetail' | 'listFaqs'>
+  catalog: Pick<Catalog, 'searchTours' | 'getTourDetail' | 'listFaqs' | 'listPlaces'>
   // 寫 search_history（chatStore.recordSearch）
   recordSearch: (userId: string, filter: SearchToursInput) => Promise<void>
   model: string
@@ -35,6 +35,7 @@ export function createAskAssistant(deps: AskAssistantDependencies) {
       toolCalls,
     )
 
+    const [faqs, places] = await Promise.all([deps.catalog.listFaqs(), deps.catalog.listPlaces()])
     const answer = await answerMessage({
       createMessage: deps.createMessage,
       model: deps.model,
@@ -44,7 +45,8 @@ export function createAskAssistant(deps: AskAssistantDependencies) {
       userText: request.userText,
       // 對話記憶在 PR ④ 才組
       history: [],
-      faqs: await deps.catalog.listFaqs(),
+      faqs,
+      places,
       // 資料庫存的是 tourId（加上看過的時間），llm 只要 id 和名稱
       recentTours: request.recentTours.map(({ tourId, name }) => ({ id: tourId, name })),
       // 對話記憶在下一個 PR 接上

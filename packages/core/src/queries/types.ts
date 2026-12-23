@@ -15,6 +15,8 @@ export type TourSummary = {
   area: string
   country: string
   region: string
+  // 會帶旅客去玩的地方（不含出發地）
+  destinations: string[]
   days: number
   type: string
   tags: string[]

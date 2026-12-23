@@ -18,6 +18,7 @@ const summaryColumns = {
   area: tours.area,
   country: tours.country,
   region: tours.region,
+  destinations: tours.destinations,
   days: tours.days,
   type: tours.type,
   tags: tours.tags,

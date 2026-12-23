@@ -14,6 +14,7 @@ const tour: TourSummary = {
   area: '歐洲',
   country: '芬蘭',
   region: '北歐',
+  destinations: ['羅瓦涅米'],
   days: 10,
   type: '團體',
   tags: [],
@@ -71,6 +72,7 @@ function setup() {
       searchTours: vi.fn(async () => [tour]),
       getTourDetail: vi.fn(async () => null),
       listFaqs: vi.fn(async () => []),
+      listPlaces: vi.fn(async () => ['芬蘭', '羅瓦涅米']),
     },
     recordSearch: vi.fn<AskAssistantDependencies['recordSearch']>(async () => {}),
     model: 'claude-haiku-5-5',
@@ -95,6 +97,14 @@ describe('createAskAssistant', () => {
     expect(result.intent).toBe('search_tours')
     expect(result.text).toContain('NT$ 159,900')
     expect(result.shownTours).toEqual([{ tourId: tour.id, name: '北歐極光 10 天' }])
+  })
+
+  it('資料庫的地點清單有放進系統提示', async () => {
+    const { deps, askAssistant, request } = setup()
+    await askAssistant(request)
+
+    const system = deps.createMessage.mock.calls[0]?.[0].system
+    expect(JSON.stringify(system)).toContain('芬蘭、羅瓦涅米')
   })
 
   it('記下 AI 呼叫了哪些工具、用什麼參數', async () => {

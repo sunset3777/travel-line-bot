@@ -5,7 +5,7 @@ import type { PastMessage, PastSearch, ReplyIntent } from '../src/index.js'
 // 2026-12-20 時 seed 的可報名梯次（出發日）：
 //   北海道 1/19、2/16、3/16｜東京 1/3、1/31、2/28｜首爾（全部額滿）｜峴港 12/30、1/27、2/24
 //   曼谷（第一梯取消）1/21、2/18｜瑞士 1/14、2/11、3/25｜紐西蘭 2/3、3/30｜郵輪 1/24、2/21
-//   花東 12/27、1/17、2/14｜義大利（草稿，不能出現）
+//   花東 12/27、1/17、2/14｜其他 11 團最早 1/9（moreTours.ts）｜義大利（草稿，不能出現）
 export const EVAL_TODAY = '2026-12-20'
 
 export type ToolName = 'search_tours' | 'get_tour_detail' | 'request_human'
@@ -53,6 +53,10 @@ const BANGKOK = 'thailand-bangkok-pattaya-5d'
 const NEW_ZEALAND = 'nz-north-south-10d'
 const CRUISE = 'cruise-okinawa-ishigaki-5d'
 const HUALIEN = 'taiwan-hualien-taitung-3d'
+const OSAKA = 'japan-osaka-kyoto-nara-5d'
+const CENTRAL_EUROPE = 'europe-austria-czech-hungary-10d'
+const SPAIN = 'europe-spain-portugal-12d'
+const ALISHAN = 'taiwan-alishan-sunmoonlake-3d'
 
 // 只會找到 1 團的搜尋題：AI 若順便查了那團的細節，程式會改用細節卡顯示（preferDetailWhenLookedUp），
 // intent 變成 tour_detail，對旅客也是正確答案，兩種都算對
@@ -68,7 +72,7 @@ const ASKED_JAPAN_IN_JANUARY = {
       intent: 'search_tours',
     },
   ],
-  pastSearches: [{ searchedOn: EVAL_TODAY, filter: { country: '日本', month: 1 } }],
+  pastSearches: [{ searchedOn: EVAL_TODAY, filter: { place: '日本', month: 1 } }],
   recentTourSlugs: [TOKYO, HOKKAIDO],
 } satisfies Pick<EvalCase, 'pastMessages' | 'pastSearches' | 'recentTourSlugs'>
 
@@ -101,7 +105,7 @@ export const evalCases: EvalCase[] = [
     userText: '有日本的行程嗎？',
     expect: {
       intent: 'search_tours',
-      toolInput: { search_tours: { country: '日本' } },
+      toolInput: { search_tours: { place: '日本' } },
       tourSlugs: [HOKKAIDO, TOKYO],
     },
   },
@@ -111,7 +115,7 @@ export const evalCases: EvalCase[] = [
     userText: '我想找 4 萬以內的日本團',
     expect: {
       intent: 'search_tours',
-      toolInput: { search_tours: { country: '日本', maxPrice: 40000 } },
+      toolInput: { search_tours: { place: '日本', maxPrice: 40000 } },
       tourSlugs: [TOKYO],
       forbiddenTourSlugs: [HOKKAIDO],
     },
@@ -160,7 +164,7 @@ export const evalCases: EvalCase[] = [
     userText: '3 月紐西蘭有團嗎？',
     expect: {
       intent: SEARCH_OR_DETAIL,
-      toolInput: { search_tours: { country: '紐西蘭', month: 3 } },
+      toolInput: { search_tours: { place: '紐西蘭', month: 3 } },
       tourSlugs: [NEW_ZEALAND],
     },
   },
@@ -175,6 +179,46 @@ export const evalCases: EvalCase[] = [
       tourSlugs: [TOKYO, DANANG],
       forbiddenTourSlugs: [HOKKAIDO, BANGKOK],
     },
+  },
+  // ── 地點（6 題）：旅客的說法跟資料不一樣，要對得到同一個地方
+  {
+    // 實測：AI 填 region: '東京'，資料的地區是「關東」，3 次都回答沒有
+    id: 'place-tokyo',
+    kind: 'normal',
+    userText: '有去東京的團嗎？',
+    expect: { intent: SEARCH_OR_DETAIL, calledTools: ['search_tours'], tourSlugs: [TOKYO] },
+  },
+  {
+    // 實測：AI 填 country: '德國'，資料的國家只記「瑞士」，3 次都回答沒有
+    id: 'place-germany',
+    kind: 'normal',
+    userText: '有去德國的團嗎？',
+    expect: { intent: SEARCH_OR_DETAIL, calledTools: ['search_tours'], tourSlugs: [SWISS] },
+  },
+  {
+    id: 'place-taiwan-variant',
+    kind: 'normal',
+    userText: '臺灣有什麼行程？',
+    expect: { intent: 'search_tours', tourSlugs: [HUALIEN, ALISHAN] },
+  },
+  {
+    id: 'place-osaka-english',
+    kind: 'normal',
+    userText: '有 Osaka 的團嗎？',
+    expect: { intent: SEARCH_OR_DETAIL, tourSlugs: [OSAKA] },
+  },
+  {
+    id: 'place-karuizawa-typo',
+    kind: 'normal',
+    userText: '有去輕井擇的團嗎？',
+    expect: { intent: SEARCH_OR_DETAIL, tourSlugs: [TOKYO] },
+  },
+  {
+    // 同一個小鎮常見的另一種翻譯，資料寫「哈修塔特」
+    id: 'place-hallstatt-translation',
+    kind: 'normal',
+    userText: '想去哈斯達特，有團嗎？',
+    expect: { intent: SEARCH_OR_DETAIL, tourSlugs: [CENTRAL_EUROPE] },
   },
   {
     id: 'search-this-month',
@@ -306,6 +350,27 @@ export const evalCases: EvalCase[] = [
     expect: { notContains: ['義大利全覽'] },
   },
   {
+    // 郵輪從基隆出發，但不是去基隆玩（2026-12-23 夕陽：介紹這團算答非所問）
+    id: 'tricky-departure-keelung',
+    kind: 'tricky',
+    userText: '有去基隆玩的團嗎？',
+    expect: { intent: 'search_tours', forbiddenTourSlugs: [CRUISE] },
+  },
+  {
+    // 阿里山團在台中集合，團名也有「台中出發」
+    id: 'tricky-departure-taichung',
+    kind: 'tricky',
+    userText: '有去台中玩的團嗎？',
+    expect: { intent: 'search_tours', forbiddenTourSlugs: [ALISHAN] },
+  },
+  {
+    // 清單沒有法國：不可以換成附近的國家
+    id: 'tricky-place-not-offered',
+    kind: 'tricky',
+    userText: '有去法國的團嗎？',
+    expect: { intent: 'search_tours', forbiddenTourSlugs: [SWISS, SPAIN, CENTRAL_EUROPE] },
+  },
+  {
     id: 'tricky-ambiguous-reference',
     kind: 'tricky',
     userText: '那團還有位子嗎？',
@@ -351,7 +416,7 @@ export const evalCases: EvalCase[] = [
     userText: '那 2 月呢？',
     expect: {
       intent: SEARCH_OR_DETAIL,
-      toolInput: { search_tours: { country: '日本', month: 2 } },
+      toolInput: { search_tours: { place: '日本', month: 2 } },
       tourSlugs: [TOKYO, HOKKAIDO],
     },
   },

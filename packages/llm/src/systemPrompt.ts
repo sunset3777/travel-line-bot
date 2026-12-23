@@ -4,7 +4,7 @@ import { describeMemory, type MemoryInput } from './chatMemory.js'
 import { faqCode } from './faqCodes.js'
 
 // System Prompt 分兩段：
-// 1. 固定內容（身分、規則、FAQ 清單）：每則訊息都一樣 → 設 prompt caching，第二次起便宜又快
+// 1. 固定內容（身分、規則、地點清單、FAQ 清單）：每則訊息都一樣 → 設 prompt caching，第二次起便宜又快
 // 2. 會變的內容（今天日期、是否上班時間、這位旅客的對話記憶）：放在快取點之後，改了也不會讓前面的快取失效
 // 快取是「前綴完全相同」才命中，所以固定內容裡不能出現日期、時間這類每次不同的字
 
@@ -26,7 +26,8 @@ const RULES = `你是「旅行社」LINE 官方帳號的行程小幫手。
 6. 旅客說「那團」「第二個」這類指代，且無法從對話唯一確定是哪一團時，intent 用 clarify，不要猜。
 7. 問月份時 month 只填 1～12，不要算年份；旅客說「今年」「明年」時填 period（this_year／next_year），也不要自己算年份。結果的 yearMonth、year 就是系統決定的年份。
 8. FAQ 能回答的問題用 intent faq 並填 faqId（清單最前面的編號，例如 F3），message 留空字串（系統會顯示 FAQ 原文）。
-9. message 用繁體中文，口氣親切簡短：general_travel 200 字內，其他 100 字內。
+9. 旅客說到地方時，search_tours 的 place 從「地點清單」選。結果的 destinations 是這團會去的地方，有旅客問的地方就直接介紹；行程只是從那裡出發的不算。
+10. message 用繁體中文，口氣親切簡短：general_travel 200 字內，其他 100 字內。
 
 ## 接續前面的對話
 - 只回答旅客最後一則訊息，前面的對話用來理解他在說什麼。
@@ -39,6 +40,8 @@ const RULES = `你是「旅行社」LINE 官方帳號的行程小幫手。
 
 export type SystemPromptInput = MemoryInput & {
   faqs: Faq[]
+  // 資料庫裡有的地名（catalog.listPlaces）
+  places: string[]
   // 台北今天（YYYY-MM-DD）
   today: string
   isBusinessHours: boolean
@@ -49,7 +52,7 @@ export function buildSystemPrompt(input: SystemPromptInput): Anthropic.TextBlock
     .map((faq, index) => `${faqCode(index)}｜${faq.category}｜${faq.question}`)
     .join('\n')
 
-  const fixedText = `${RULES}\n\n## FAQ 清單（faqId｜分類｜問題）\n${faqList}`
+  const fixedText = `${RULES}\n\n## 地點清單\n${input.places.join('、')}\n\n## FAQ 清單（faqId｜分類｜問題）\n${faqList}`
   const contextText = `## 現在狀態\n- 台北今天：${input.today}\n- ${
     input.isBusinessHours ? '現在是上班時間' : '現在不是上班時間'
   }（上班時間：週一至週五 08:30～18:00）`
