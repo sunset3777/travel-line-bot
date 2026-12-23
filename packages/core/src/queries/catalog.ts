@@ -59,6 +59,15 @@ export function createCatalog(db: Database, options: CatalogOptions = {}) {
     if (filter.area) conditions.push(eq(tours.area, filter.area))
     if (filter.country) conditions.push(eq(tours.country, filter.country))
     if (filter.region) conditions.push(eq(tours.region, filter.region))
+    if (filter.place) {
+      conditions.push(
+        or(
+          eq(tours.country, filter.place),
+          eq(tours.region, filter.place),
+          arrayContains(tours.destinations, [filter.place]),
+        )!,
+      )
+    }
     if (filter.type) conditions.push(eq(tours.type, filter.type))
     if (filter.days) conditions.push(eq(tours.days, filter.days))
     if (filter.tags?.length) conditions.push(arrayContains(tours.tags, filter.tags))
@@ -145,6 +154,17 @@ export function createCatalog(db: Database, options: CatalogOptions = {}) {
     return listDepartures(id, from > today() ? from : today())
   }
 
+  // 所有已發布行程的地名（國家、地區、會去的地方），不重複、順序固定。
+  // 額滿的團也列：旅客問首爾時，AI 要認得這個地方，才能查了再說目前沒有名額
+  async function listPlaces(): Promise<string[]> {
+    const rows = await db
+      .select({ country: tours.country, region: tours.region, destinations: tours.destinations })
+      .from(tours)
+      .where(isPublished)
+      .orderBy(asc(tours.slug))
+    return [...new Set(rows.flatMap((row) => [row.country, row.region, ...row.destinations]))]
+  }
+
   // 列出 FAQ，可只看某個分類
   async function listFaqs(category?: string): Promise<Faq[]> {
     return db
@@ -160,7 +180,7 @@ export function createCatalog(db: Database, options: CatalogOptions = {}) {
       .orderBy(asc(faqs.category), asc(faqs.sortOrder), asc(faqs.question))
   }
 
-  return { searchTours, getTourDetail, getDepartures, listFaqs }
+  return { searchTours, getTourDetail, getDepartures, listPlaces, listFaqs }
 }
 
 export type Catalog = ReturnType<typeof createCatalog>

@@ -13,6 +13,8 @@ export const tourFilterSchema = z.strictObject({
   area: optionalText,
   country: optionalText,
   region: optionalText,
+  // 地名：國家、地區、會去的地方，任一個相同就符合
+  place: optionalText,
   type: optionalText,
   month: z.string().regex(MONTH_PATTERN, '月份格式要是 YYYY-MM').optional(),
   // 出發年份（西元）：只看那一年出發的梯次。旅客問「明年有哪些團」時用

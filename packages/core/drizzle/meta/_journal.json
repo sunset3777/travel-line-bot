@@ -15,6 +15,13 @@
       "when": 1797568648434,
       "tag": "0001_chat_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797990530229,
+      "tag": "0002_tour_destinations",
+      "breakpoints": true
     }
   ]
 }

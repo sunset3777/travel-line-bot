@@ -28,6 +28,9 @@ export const seedTourSchema = z
     area: z.string().min(1),
     country: z.string().min(1),
     region: z.string().min(1),
+    destinations: z.array(z.string().min(1)).default([]),
+    // 只給 findDestinationProblems 核對用，不寫進資料庫
+    titlesWithoutPlace: z.array(z.string().min(1)).default([]),
     days: z.number().int().min(1),
     type: z.string().min(1),
     tags: z.array(z.string().min(1)),

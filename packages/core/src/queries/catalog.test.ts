@@ -126,6 +126,35 @@ describe.skipIf(!testDatabaseUrl)('catalog（整合測試）', () => {
       expect(allTours.map((t) => t.name).sort()).toEqual(['優惠團', '一般團'].sort())
     })
 
+    it('place：國家、地區、會去的地方，任一個完全相同就符合', async () => {
+      await insertTour(
+        db,
+        { name: '東京', country: '日本', region: '關東', destinations: ['東京', '輕井澤'] },
+        [{}],
+      )
+      await insertTour(
+        db,
+        { name: '瑞士德國', country: '瑞士', region: '阿爾卑斯', destinations: ['德國', '慕尼黑'] },
+        [{}],
+      )
+      await insertTour(
+        db,
+        { name: '基隆出發沖繩郵輪', country: '日本', region: '沖繩', destinations: ['那霸'] },
+        [{}],
+      )
+      const names = async (place: string) =>
+        (await catalog.searchTours({ place })).map((tour) => tour.name).sort()
+
+      expect(await names('日本')).toEqual(['基隆出發沖繩郵輪', '東京'].sort())
+      expect(await names('關東')).toEqual(['東京'])
+      expect(await names('輕井澤')).toEqual(['東京'])
+      expect(await names('德國')).toEqual(['瑞士德國'])
+      // 只是出發地，沒有填進會去的地方
+      expect(await names('基隆')).toEqual([])
+      // 不做部分比對
+      expect(await names('京')).toEqual([])
+    })
+
     it('標籤要全部符合', async () => {
       await insertTour(db, { name: '雪＋溫泉', tags: ['賞雪', '溫泉', '美食'] }, [{}])
       await insertTour(db, { name: '只有溫泉', tags: ['溫泉'] }, [{}])
@@ -191,6 +220,26 @@ describe.skipIf(!testDatabaseUrl)('catalog（整合測試）', () => {
 
     it('id 格式錯誤直接丟錯', async () => {
       await expect(catalog.getDepartures('not-a-uuid')).rejects.toThrow()
+    })
+  })
+
+  describe('listPlaces', () => {
+    it('列出已發布行程的國家、地區、會去的地方，不重複；額滿的也列，草稿不列', async () => {
+      await insertTour(db, { country: '日本', region: '關東', destinations: ['東京', '輕井澤'] }, [
+        {},
+      ])
+      await insertTour(db, { country: '日本', region: '北海道', destinations: ['札幌'] }, [{}])
+      await insertTour(db, { country: '韓國', region: '首爾', destinations: ['首爾'] }, [
+        { status: 'full' },
+      ])
+      await insertTour(db, { country: '義大利', region: '全區', status: 'draft' })
+
+      const places = await catalog.listPlaces()
+      expect([...places].sort()).toEqual(
+        ['日本', '關東', '東京', '輕井澤', '北海道', '札幌', '韓國', '首爾'].sort(),
+      )
+      // 順序固定：清單會放進有快取的系統提示，順序變了快取就失效
+      expect(await catalog.listPlaces()).toEqual(places)
     })
   })
 

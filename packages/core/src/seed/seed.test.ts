@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Database } from '../db/client.js'
 import { faqs, itineraryDays, tourDepartures, tours } from '../db/schema.js'
 import { createCatalog } from '../queries/catalog.js'
+import { findDestinationProblems } from '../tours/findDestinationProblems.js'
 import { openTestDatabase, testDatabaseUrl } from '../test/db.js'
 import { seedFaqs } from './data/faqs.js'
 import { seedTours } from './data/tours.js'
@@ -44,6 +45,13 @@ describe('範例資料', () => {
     expect(rows.faqs.every((f) => f.isSample)).toBe(true)
   })
 
+  it.each(seedTours.filter((tour) => tour.status !== 'draft'))(
+    '$name：會去的地方跟每日行程對得上',
+    (tour) => {
+      expect(findDestinationProblems(tour)).toEqual([])
+    },
+  )
+
   it('格式錯誤時報錯', () => {
     const broken = [{ ...seedTours[0]!, days: 99 }]
     expect(() => buildSeedRows(TODAY, broken)).toThrow()
@@ -79,6 +87,14 @@ describe.skipIf(!testDatabaseUrl)('seedDatabase（整合測試）', () => {
     expect(slugs).toContain('japan-hokkaido-drift-ice-5d')
     expect(slugs).not.toContain('europe-italy-draft')
     expect(slugs).not.toContain('korea-seoul-ski-5d')
+
+    // 只記一個國家、地區時查不到的地方
+    const slugsAt = async (place: string) =>
+      (await catalog.searchTours({ place })).map((t) => t.slug)
+    expect(await slugsAt('東京')).toEqual(['japan-tokyo-fuji-karuizawa-5d'])
+    expect(await slugsAt('德國')).toEqual(['europe-swiss-germany-10d'])
+    expect(await slugsAt('花蓮')).toEqual(['taiwan-hualien-taitung-3d'])
+    expect(await slugsAt('基隆')).toEqual([])
 
     const europe = await catalog.searchTours({ area: '歐洲' })
     expect(europe.map((t) => t.slug)).toEqual(['europe-swiss-germany-10d'])

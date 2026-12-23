@@ -36,6 +36,7 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 | name                    | text        | 行程名稱                           |
 | country                 | text        | 國家，例：日本                     |
 | region                  | text        | 地區，例：北海道                   |
+| destinations            | text[]      | 會去的地方，見下方說明             |
 | days                    | int         | 天數（≥1）                         |
 | type                    | text        | 團體／自由行／郵輪…                |
 | tags                    | text[]      | 例：賞雪、溫泉                     |
@@ -48,6 +49,20 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 | status                  | text        | `draft`／`published`／`archived`   |
 | published_at            | timestamptz |                                    |
 | created_at / updated_at | timestamptz |                                    |
+
+#### 會去的地方（`destinations`）
+
+一團會去好幾個地方，`country`、`region` 只能各記一個（東京團的地區是「關東」、瑞士德國團的國家是「瑞士」），旅客問東京、德國就查不到。
+
+- 填什麼：會帶旅客去玩的地方，停半天也算。只是出發、轉機、集合的不填。國家、地區不用重複填。
+- 不從名稱、簡介的文字猜：文字會提到出發地（「基隆出發」的沖繩郵輪），要一直補例外規則。
+- 核對：`findDestinationProblems(tour)` 用每日行程檢查，範例行程由測試檢查，之後後台儲存時用同一套：
+  - 整格沒填
+  - 漏填：每日行程標題（用 `→` 分段）有地點沒填。不是地點的片段（「自由活動」）列進 `titlesWithoutPlace`，代表人看過了
+  - 填錯：這團的名稱、簡介、內文、每日行程都沒有這個地點
+  - 填到出發地：第一天標題 `→` 前面那段（沒有 `→` 就是整個標題）
+  - 抓不到：每日行程自己漏寫或寫錯；只寫在景點或內文的地點漏填
+- 地點變多、別名和上下層關係（日本 > 關東 > 東京）常出問題時，再改成獨立的地點表。
 
 ### tour_departures（出團梯次）
 
@@ -97,7 +112,7 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 
 ### `searchTours(filter, options?)` → `TourSummary[]`
 
-條件都選填：`area`、`country`、`region`、`month`（`YYYY-MM`）、`year`（西元年，只看那一年出發的梯次）、`maxPrice`、`days`、`type`、`tags`（全部符合）、`promoOnly`（`true` 只列 `is_promo` 的行程；`false` 等於沒填）、`limit`（預設 10，上限 20）。
+條件都選填：`area`、`country`、`region`、`place`（國家、地區、會去的地方，任一個相同就符合）、`month`（`YYYY-MM`）、`year`（西元年，只看那一年出發的梯次）、`maxPrice`、`days`、`type`、`tags`（全部符合）、`promoOnly`（`true` 只列 `is_promo` 的行程；`false` 等於沒填）、`limit`（預設 10，上限 20）。
 
 規則：
 
@@ -117,6 +132,10 @@ Bot 與 Worker **只透過 `packages/core` 的唯讀查詢函式**讀資料，�
 ### `getDepartures(tourId, fromDate?)` → `Departure[]`
 
 列出該行程 `fromDate`（預設今天）之後的可報名梯次，依日期排序。行程未發布 → 空陣列。
+
+### `listPlaces()` → `string[]`
+
+已發布行程的國家、地區、會去的地方，不重複、順序固定。額滿的團也列，草稿不列。
 
 ### `listFaqs(category?)` → `Faq[]`
 
