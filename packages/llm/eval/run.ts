@@ -3,6 +3,7 @@ import { createCatalog, createDatabase, seedDatabase, type Catalog } from '@trav
 import { mkdir, writeFile } from 'node:fs/promises'
 import { stdin, stdout } from 'node:process'
 import { createInterface } from 'node:readline/promises'
+import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import {
   answerMessage,
@@ -14,6 +15,7 @@ import {
   type ToolSession,
 } from '../src/index.js'
 import { EVAL_TODAY, evalCases } from './cases.js'
+import { measureErrorRate } from './errorRate.js'
 import { judgeCase, type JudgeContext } from './judge.js'
 import {
   estimateCostUsd,
@@ -23,11 +25,13 @@ import {
   type RunResult,
   type ToolCallLog,
 } from './report.js'
+import { selectCases } from './selectCases.js'
 
 // pnpm eval：用真的 Claude 跑考卷（會花錢，手動執行，不進 CI）
 // 1. 把測試資料庫（TEST_DATABASE_URL）清空，用固定的「今天」重新 seed
 // 2. 印出題數與預估花費，輸入 y 才開始
 // 3. 一題一題跑、判分，印出總表，結果存 eval/results/<時間>.json（不提交）
+// 量錯誤率：pnpm eval --repeat 5（每題至少 5 次）；只考某幾題：--only place-tokyo,search-japan
 
 const env = z
   .object({
@@ -41,10 +45,16 @@ const env = z
   })
   .parse(process.env)
 
-const estimate = estimateCostUsd(evalCases)
+const { values: cliOptions } = parseArgs({
+  options: { repeat: { type: 'string' }, only: { type: 'string' } },
+})
+const repeat = z.coerce.number().int().min(1).max(50).default(1).parse(cliOptions.repeat)
+const casesToRun = selectCases(evalCases, cliOptions.only)
+
+const estimate = estimateCostUsd(casesToRun, repeat)
 console.log(`模型：${env.AI_MODEL}｜今天固定為 ${EVAL_TODAY}`)
 console.log(
-  `共 ${evalCases.length} 題、${estimate.runs} 次呼叫，預估花費約 US$${estimate.costUsd.toFixed(3)}`,
+  `共 ${casesToRun.length} 題、${estimate.runs} 次呼叫，預估花費約 US$${estimate.costUsd.toFixed(3)}`,
 )
 console.log('⚠ 會清空 TEST_DATABASE_URL 的行程與 FAQ，再寫入固定日期的 seed 資料')
 
@@ -76,8 +86,8 @@ try {
     timeoutMs: env.AI_REPLY_TIMEOUT_MS,
   }
 
-  for (const evalCase of evalCases) {
-    for (let run = 1; run <= runsPerCase(evalCase); run++) {
+  for (const evalCase of casesToRun) {
+    for (let run = 1; run <= runsPerCase(evalCase, repeat); run++) {
       const toolCalls: ToolCallLog[] = []
       const modelResponses: ModelResponseLog[] = []
       const session = recordToolCalls(
@@ -147,8 +157,16 @@ console.log(
   `一般題：${summary.normalPassed}/${summary.normalTotal}（${(summary.normalPassRate * 100).toFixed(0)}%，及格 ≥ 90%）`,
 )
 console.log(
-  `刁鑽題：${summary.trickyFailedCases.length === 0 ? '全部通過' : `沒過 ${summary.trickyFailedCases.join('、')}`}（每題 3 次都要過）`,
+  `刁鑽題：${summary.trickyFailedCases.length === 0 ? '全部通過' : `沒過 ${summary.trickyFailedCases.join('、')}`}（每次都要過）`,
 )
+const errorRate = measureErrorRate(results)
+const percent = (rate: number) => `${(rate * 100).toFixed(1)}%`
+console.log(
+  `錯誤率：${errorRate.failedRuns}/${errorRate.totalRuns} = ${percent(errorRate.errorRate)}（95% 把握在 ${percent(errorRate.upperBound)} 以下）`,
+)
+for (const failedCase of errorRate.failedCases) {
+  console.log(`   - ${failedCase.caseId}：錯 ${failedCase.failedRuns}/${failedCase.totalRuns} 次`)
+}
 console.log(`實際花費：約 US$${summary.costUsd.toFixed(4)}`)
 console.log(summary.passed ? '🎉 及格' : '⚠ 不及格')
 
@@ -157,7 +175,11 @@ await mkdir(resultsFolder, { recursive: true })
 const fileName = `${new Date().toISOString().replaceAll(':', '-')}.json`
 await writeFile(
   new URL(fileName, resultsFolder),
-  JSON.stringify({ model: env.AI_MODEL, today: EVAL_TODAY, summary, results }, null, 2),
+  JSON.stringify(
+    { model: env.AI_MODEL, today: EVAL_TODAY, repeat, summary, errorRate, results },
+    null,
+    2,
+  ),
 )
 console.log(`結果：packages/llm/eval/results/${fileName}`)
 process.exit(summary.passed ? 0 : 1)

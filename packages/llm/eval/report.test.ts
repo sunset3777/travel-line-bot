@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { evalCases } from './cases.js'
-import { costUsd, estimateCostUsd, summarize, type RunResult } from './report.js'
+import { costUsd, estimateCostUsd, runsPerCase, summarize, type RunResult } from './report.js'
 
 function result(overrides: Partial<RunResult>): RunResult {
   return {
@@ -24,6 +24,18 @@ describe('考卷', () => {
 
   it('預估：一般題各 1 次＋刁鑽題各 3 次 = 76 次', () => {
     expect(estimateCostUsd(evalCases).runs).toBe(76)
+  })
+})
+
+describe('runsPerCase', () => {
+  const [normalCase] = evalCases.filter((evalCase) => evalCase.kind === 'normal')
+  const [trickyCase] = evalCases.filter((evalCase) => evalCase.kind === 'tricky')
+
+  it('--repeat 是每題至少考幾次；比 3 小時，刁鑽題仍考 3 次', () => {
+    expect(runsPerCase(normalCase!, 5)).toBe(5)
+    expect(runsPerCase(trickyCase!, 5)).toBe(5)
+    expect(runsPerCase(trickyCase!, 2)).toBe(3)
+    expect(estimateCostUsd(evalCases, 5).runs).toBe(230)
   })
 })
 
