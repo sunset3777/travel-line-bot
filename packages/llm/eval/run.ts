@@ -25,6 +25,7 @@ import {
   type RunResult,
   type ToolCallLog,
 } from './report.js'
+import { selectCases } from './selectCases.js'
 
 // pnpm eval：用真的 Claude 跑考卷（會花錢，手動執行，不進 CI）
 // 1. 把測試資料庫（TEST_DATABASE_URL）清空，用固定的「今天」重新 seed
@@ -48,10 +49,7 @@ const { values: cliOptions } = parseArgs({
   options: { repeat: { type: 'string' }, only: { type: 'string' } },
 })
 const repeat = z.coerce.number().int().min(1).max(50).default(1).parse(cliOptions.repeat)
-const onlyIds = cliOptions.only?.split(',').map((id) => id.trim())
-const casesToRun = evalCases.filter((evalCase) => onlyIds?.includes(evalCase.id) ?? true)
-const unknownIds = onlyIds?.filter((id) => !evalCases.some((evalCase) => evalCase.id === id)) ?? []
-if (unknownIds.length > 0) throw new Error(`沒有這些題目：${unknownIds.join('、')}`)
+const casesToRun = selectCases(evalCases, cliOptions.only)
 
 const estimate = estimateCostUsd(casesToRun, repeat)
 console.log(`模型：${env.AI_MODEL}｜今天固定為 ${EVAL_TODAY}`)

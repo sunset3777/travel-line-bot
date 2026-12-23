@@ -50,12 +50,13 @@ export function errorRateUpperBound(failures: number, runs: number, confidence =
 }
 
 // 二項分布：考 runs 次、每次出錯機率 p，錯 failures 次以下的機率
+// 每一項先用對數算再還原：次數多時 (1 - p) ** runs 會小到變成 0，用乘的往下推就會全部是 0
 function probabilityOfAtMost(failures: number, runs: number, p: number): number {
-  let term = (1 - p) ** runs
-  let total = term
+  let logTerm = runs * Math.log(1 - p)
+  let total = Math.exp(logTerm)
   for (let count = 1; count <= failures; count++) {
-    term *= ((runs - count + 1) / count) * (p / (1 - p))
-    total += term
+    logTerm += Math.log((runs - count + 1) / count) + Math.log(p) - Math.log(1 - p)
+    total += Math.exp(logTerm)
   }
   return total
 }

@@ -8,6 +8,9 @@ describe('errorRateUpperBound：95% 把握下，真正的錯誤率最高可能�
     [0, 230, 0.0129],
     [2, 230, 0.0271],
     [2, 76, 0.0805],
+    // 次數多、錯很多：(1 - p) ** runs 會小到變成 0，上限不能因此被低估（Codex review）
+    [700, 2300, 0.3205],
+    [2000, 2300, 0.881],
   ])('錯 %i 次／共 %i 次 → 約 %f', (failures, runs, expected) => {
     expect(errorRateUpperBound(failures, runs)).toBeCloseTo(expected, 3)
   })
