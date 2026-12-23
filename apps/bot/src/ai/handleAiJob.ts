@@ -1,4 +1,11 @@
-import { todayInTaipei, type ChatStore, type RecentTour, type ToolCallLog } from '@travel/core'
+import {
+  todayInTaipei,
+  type ChatStore,
+  type RecentMessage,
+  type RecentSearch,
+  type RecentTour,
+  type ToolCallLog,
+} from '@travel/core'
 import { BUSY_TEXT, DAILY_LIMIT_TEXT, maskPii, type Answer } from '@travel/llm'
 
 // 處理佇列裡的一則旅客文字訊息（規格：docs/specs/ai-qa.md「整體流程」「佇列與 Worker」）
@@ -18,7 +25,10 @@ export type AssistantRequest = {
   userId: string
   // 已遮罩個資
   userText: string
+  // 對話記憶：之前的對話（舊到新，不含這一則）、最近看過的團、最近的搜尋條件（新到舊）
+  recentMessages: RecentMessage[]
   recentTours: RecentTour[]
+  recentSearches: RecentSearch[]
   now: Date
   signal: AbortSignal
 }
@@ -38,6 +48,8 @@ export type AiJobDependencies = {
     | 'recordUserMessage'
     | 'reserveDailyReply'
     | 'listRecentTours'
+    | 'listRecentMessages'
+    | 'listRecentSearches'
     | 'requestHandoff'
     | 'saveShownTours'
     | 'recordBotReply'
@@ -119,8 +131,18 @@ export async function handleAiJob(job: AiJob, deps: AiJobDependencies): Promise<
     }
 
     // 3. 問 Claude。截止時間從 Webhook 收到時開始算
-    const recentTours = await chatStore.listRecentTours(job.userId, startedAt)
-    const answer = await askWithDeadline(job, deps, { userText, recentTours, now: startedAt })
+    const [recentMessages, recentTours, recentSearches] = await Promise.all([
+      chatStore.listRecentMessages(job.userId, userMessageId, startedAt),
+      chatStore.listRecentTours(job.userId, startedAt),
+      chatStore.listRecentSearches(job.userId, startedAt),
+    ])
+    const answer = await askWithDeadline(job, deps, {
+      userText,
+      recentMessages,
+      recentTours,
+      recentSearches,
+      now: startedAt,
+    })
     if (answer.ok === false) {
       const replyStatus = await reply(BUSY_TEXT)
       await recordReply(BUSY_TEXT, replyStatus, { model: config.model, failure: answer.failure })

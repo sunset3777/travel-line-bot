@@ -1,6 +1,7 @@
 import { todayInTaipei, type Catalog, type ToolCallLog } from '@travel/core'
 import {
   answerMessage,
+  buildHistory,
   createToolSession,
   type CreateMessage,
   type SearchToursInput,
@@ -42,13 +43,14 @@ export function createAskAssistant(deps: AskAssistantDependencies) {
       signal: request.signal,
       session,
       userText: request.userText,
-      // 對話記憶在 PR ④ 才組
-      history: [],
+      history: buildHistory(request.recentMessages),
       faqs: await deps.catalog.listFaqs(),
       // 資料庫存的是 tourId（加上看過的時間），llm 只要 id 和名稱
       recentTours: request.recentTours.map(({ tourId, name }) => ({ id: tourId, name })),
-      // 對話記憶在下一個 PR 接上
-      recentSearches: [],
+      recentSearches: request.recentSearches.map(({ filter, searchedAt }) => ({
+        filter,
+        searchedOn: todayInTaipei(searchedAt),
+      })),
       today,
       isBusinessHours: isBusinessHours(request.now),
     })
