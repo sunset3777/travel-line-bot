@@ -41,8 +41,8 @@ export type EvalSummary = {
   costUsd: number
 }
 
-export function runsPerCase(evalCase: EvalCase): number {
-  return evalCase.kind === 'tricky' ? TRICKY_RUNS : 1
+export function runsPerCase(evalCase: EvalCase, repeat = 1): number {
+  return Math.max(repeat, evalCase.kind === 'tricky' ? TRICKY_RUNS : 1)
 }
 
 export function costUsd(usage: TokenUsage): number {
@@ -54,8 +54,8 @@ export function costUsd(usage: TokenUsage): number {
   )
 }
 
-export function estimateCostUsd(cases: EvalCase[]): { runs: number; costUsd: number } {
-  const runs = cases.reduce((total, evalCase) => total + runsPerCase(evalCase), 0)
+export function estimateCostUsd(cases: EvalCase[], repeat = 1): { runs: number; costUsd: number } {
+  const runs = cases.reduce((total, evalCase) => total + runsPerCase(evalCase, repeat), 0)
   return { runs, costUsd: runs * costUsd(ESTIMATED_USAGE_PER_RUN) }
 }
 
