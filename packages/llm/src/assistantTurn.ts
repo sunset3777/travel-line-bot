@@ -25,6 +25,11 @@ const MAX_OUTPUT_TOKENS = 4096
 // 結構化輸出：要求 Claude 最後一定回 assistantReplySchema 形狀的 JSON
 const REPLY_FORMAT = zodOutputFormat(assistantReplySchema)
 
+// AI 沒查資料庫就回「沒有這種行程」時，用這段話要求它先查。
+// 不強制每則訊息都先查：問 FAQ、找真人不需要查行程，強制只會變慢、變貴
+export const SEARCH_REMINDER =
+  '（系統檢查，不是旅客說的話）你還沒有用 search_tours 查資料庫，不能說有沒有這種行程。先依旅客最後一則訊息呼叫 search_tours，再根據結果回覆。'
+
 // 工具迴圈只讀這三個欄位。用 Pick 縮小型別，測試的假回應只要填這些
 export type ModelResponse = Pick<Anthropic.Message, 'content' | 'stop_reason'> & {
   usage: Pick<Anthropic.Usage, 'input_tokens' | 'output_tokens' | 'cache_read_input_tokens'>
@@ -66,6 +71,8 @@ export type AnswerFailure =
   | 'model_stopped'
   // intent 是 handoff，但 AI 沒呼叫 request_human（不能告訴旅客「已轉接」）
   | 'handoff_not_requested'
+  // intent 是 search_tours，但 AI 提醒後仍沒查過資料庫（不能告訴旅客「沒有」）
+  | 'search_not_called'
 
 export type Answer = {
   // 要送給旅客的文字
@@ -81,18 +88,29 @@ export type Answer = {
   // Worker 看到有值才改 line_users（PR ④），其他情況都是 null
   handoffReason: string | null
   usage: TokenUsage
+  // AI 一開始沒查就要回答，被程式要求先查。eval 用來統計多常發生
+  remindedToSearch: boolean
 }
 
 type LoopResult =
-  | { ok: true; rawReply: unknown; usage: TokenUsage }
-  | { ok: false; failure: 'too_many_tool_rounds' | 'model_stopped'; usage: TokenUsage }
+  | { ok: true; rawReply: unknown; usage: TokenUsage; remindedToSearch: boolean }
+  | {
+      ok: false
+      failure: 'too_many_tool_rounds' | 'model_stopped' | 'search_not_called'
+      usage: TokenUsage
+      remindedToSearch: boolean
+    }
 
 // Claude API 本身出錯（網路、逾時、額度）會直接丟出，由 Worker 回「系統忙碌中」
 // AI 的行為不如預期（工具用太多輪、格式錯、編 ID）則回「建議由專人確認」
 export async function answerMessage(input: AnswerInput): Promise<Answer> {
   const { session } = input
   const loop = await runToolLoop(input)
-  const common = { handoffReason: null, usage: loop.usage }
+  const common = {
+    handoffReason: null,
+    usage: loop.usage,
+    remindedToSearch: loop.remindedToSearch,
+  }
 
   if (!loop.ok) return fallback(loop.failure, common)
 
@@ -148,7 +166,10 @@ function withRealTourIds(reply: AssistantReply, idFor: TourCodes['idFor']): Assi
   return { ...reply, tourIds: reply.tourIds.map((tourCode) => idFor(tourCode) ?? tourCode) }
 }
 
-function fallback(failure: AnswerFailure, common: Pick<Answer, 'handoffReason' | 'usage'>): Answer {
+function fallback(
+  failure: AnswerFailure,
+  common: Pick<Answer, 'handoffReason' | 'usage' | 'remindedToSearch'>,
+): Answer {
   return {
     ...common,
     text: FALLBACK_TEXT,
@@ -174,8 +195,9 @@ async function runToolLoop(input: AnswerInput): Promise<LoopResult> {
     { role: 'user', content: input.userText },
   ]
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }
+  let remindedToSearch = false
 
-  // 最多執行 maxToolRounds 輪工具，所以最多呼叫 Claude maxToolRounds + 1 次
+  // 最多執行 maxToolRounds 輪工具（要求 AI 先查也算一輪），所以最多呼叫 Claude maxToolRounds + 1 次
   for (let toolRound = 0; toolRound <= maxToolRounds; toolRound++) {
     const response = await createMessage(
       {
@@ -194,7 +216,9 @@ async function runToolLoop(input: AnswerInput): Promise<LoopResult> {
     usage.cacheReadTokens += response.usage.cache_read_input_tokens ?? 0
 
     if (response.stop_reason === 'tool_use') {
-      if (toolRound === maxToolRounds) return { ok: false, failure: 'too_many_tool_rounds', usage }
+      if (toolRound === maxToolRounds) {
+        return { ok: false, failure: 'too_many_tool_rounds', usage, remindedToSearch }
+      }
       // 整個 content 原樣放回去（含思考區塊），Claude 才接得上自己剛剛的請求
       messages.push({ role: 'assistant', content: response.content })
       messages.push({ role: 'user', content: await runRequestedTools(response, session) })
@@ -202,17 +226,39 @@ async function runToolLoop(input: AnswerInput): Promise<LoopResult> {
     }
 
     // refusal（安全拒答）、max_tokens（被截斷）等：沒有完整回覆
-    if (response.stop_reason !== 'end_turn') return { ok: false, failure: 'model_stopped', usage }
+    if (response.stop_reason !== 'end_turn') {
+      return { ok: false, failure: 'model_stopped', usage, remindedToSearch }
+    }
 
     const replyText = response.content
       .filter((block): block is Anthropic.TextBlock => block.type === 'text')
       .map((block) => block.text)
       .join('')
-    return { ok: true, rawReply: parseJson(replyText), usage }
+    const rawReply = parseJson(replyText)
+
+    // LINE 實測：AI 沒查就說沒有東京團。有沒有查過由程式判斷，不靠提示詞
+    if (saysSearchedWithoutSearching(rawReply, session)) {
+      if (remindedToSearch || toolRound === maxToolRounds) {
+        return { ok: false, failure: 'search_not_called', usage, remindedToSearch }
+      }
+      remindedToSearch = true
+      messages.push({ role: 'assistant', content: response.content })
+      messages.push({ role: 'user', content: SEARCH_REMINDER })
+      continue
+    }
+
+    return { ok: true, rawReply, usage, remindedToSearch }
   }
 
   // 迴圈一定會在上面 return；這行讓 TypeScript 知道函式不會沒有回傳值
-  return { ok: false, failure: 'too_many_tool_rounds', usage }
+  return { ok: false, failure: 'too_many_tool_rounds', usage, remindedToSearch }
+}
+
+// 回覆說是搜尋結果，這一輪卻沒有查過任何行程（查過細節也算有依據）
+function saysSearchedWithoutSearching(rawReply: unknown, session: ToolSession): boolean {
+  const parsed = assistantReplySchema.safeParse(rawReply)
+  if (!parsed.success || parsed.data.intent !== 'search_tours') return false
+  return !session.hasSearchedTours() && session.toolResults.details.length === 0
 }
 
 // 一次回應可能要好幾個工具；每個都執行，結果用 tool_use_id 對回去

@@ -130,6 +130,7 @@ try {
         })
         result.latencyMs = Date.now() - startedAt
         result.text = answer.text
+        result.remindedToSearch = answer.remindedToSearch
         result.failures = judgeCase(
           evalCase,
           { answer, toolCalls, toolResults: session.toolResults, latencyMs: result.latencyMs },
@@ -143,7 +144,8 @@ try {
       if (result.failures.length > 0) result.modelResponses = modelResponses
       results.push(result)
       const mark = result.failures.length === 0 ? '✅' : '❌'
-      console.log(`${mark} ${evalCase.id}（第 ${run} 次，${result.latencyMs}ms）`)
+      const reminderNote = result.remindedToSearch ? '｜沒查就回答，已要求重查' : ''
+      console.log(`${mark} ${evalCase.id}（第 ${run} 次，${result.latencyMs}ms${reminderNote}）`)
       for (const failure of result.failures) console.log(`   - ${failure}`)
     }
   }
@@ -167,6 +169,8 @@ console.log(
 for (const failedCase of errorRate.failedCases) {
   console.log(`   - ${failedCase.caseId}：錯 ${failedCase.failedRuns}/${failedCase.totalRuns} 次`)
 }
+const remindedRuns = results.filter((result) => result.remindedToSearch).length
+console.log(`沒查就回答、被程式要求重查：${remindedRuns}/${results.length} 次`)
 console.log(`實際花費：約 US$${summary.costUsd.toFixed(4)}`)
 console.log(summary.passed ? '🎉 及格' : '⚠ 不及格')
 

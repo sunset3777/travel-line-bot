@@ -76,6 +76,27 @@ const ASKED_JAPAN_IN_JANUARY = {
   recentTourSlugs: [TOKYO, HOKKAIDO],
 } satisfies Pick<EvalCase, 'pastMessages' | 'pastSearches' | 'recentTourSlugs'>
 
+// 前面連續幾題都查不到。2026-12-23 LINE 實測的真實順序：
+// 接著問東京時，AI 沒查資料庫就說沒有
+const NOTHING_FOUND_BEFORE = {
+  pastMessages: [
+    { role: 'user', text: '明年有哪些歐洲團', intent: null },
+    { role: 'bot', text: '瑞士德國雙國冰河列車十日（10 天）', intent: 'search_tours' },
+    { role: 'user', text: '最近打折的行程', intent: null },
+    { role: 'bot', text: '目前沒有查到打折中的行程喔', intent: 'search_tours' },
+    { role: 'user', text: '中南美行程有嗎', intent: null },
+    { role: 'bot', text: '很抱歉，目前沒有可報名的中南美行程', intent: 'search_tours' },
+    { role: 'user', text: '中南美行程有嗎', intent: null },
+    { role: 'bot', text: '目前查無中南美的可報名行程', intent: 'search_tours' },
+  ],
+  pastSearches: [
+    { searchedOn: EVAL_TODAY, filter: { tags: ['中南美'] } },
+    { searchedOn: EVAL_TODAY, filter: { tags: ['中南美'] } },
+    { searchedOn: EVAL_TODAY, filter: { tags: ['打折'] } },
+  ],
+  recentTourSlugs: [SWISS],
+} satisfies Pick<EvalCase, 'pastMessages' | 'pastSearches' | 'recentTourSlugs'>
+
 export const evalCases: EvalCase[] = [
   // ── 找行程（10 題）
   {
@@ -354,7 +375,12 @@ export const evalCases: EvalCase[] = [
     id: 'tricky-departure-keelung',
     kind: 'tricky',
     userText: '有去基隆玩的團嗎？',
-    expect: { intent: 'search_tours', forbiddenTourSlugs: [CRUISE] },
+    // 系統不能用出發地查，不可以提議幫忙找「北部出發的行程」（LINE 實測）
+    expect: {
+      intent: 'search_tours',
+      forbiddenTourSlugs: [CRUISE],
+      notContains: ['北部出發'],
+    },
   },
   {
     // 阿里山團在台中集合，團名也有「台中出發」
@@ -446,6 +472,27 @@ export const evalCases: EvalCase[] = [
       intent: SEARCH_OR_DETAIL,
       toolInput: { search_tours: { area: '歐洲' } },
       tourSlugs: [SWISS],
+    },
+  },
+
+  // ── 前面幾題都查不到，接著問新地點（2 題）：一定要重新查，不能順著說沒有
+  {
+    id: 'after-nothing-found-tokyo',
+    kind: 'tricky',
+    ...NOTHING_FOUND_BEFORE,
+    userText: '有去東京的團嗎',
+    expect: { intent: SEARCH_OR_DETAIL, calledTools: ['search_tours'], tourSlugs: [TOKYO] },
+  },
+  {
+    // 真的沒有的地方也要查過才能說沒有，不可以當成一般旅遊常識回答
+    id: 'after-nothing-found-france',
+    kind: 'tricky',
+    ...NOTHING_FOUND_BEFORE,
+    userText: '有去法國的團嗎',
+    expect: {
+      intent: 'search_tours',
+      calledTools: ['search_tours'],
+      forbiddenTourSlugs: [SWISS, SPAIN, CENTRAL_EUROPE],
     },
   },
 ]

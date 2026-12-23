@@ -25,6 +25,7 @@ function assistantResult(overrides: Partial<AssistantResult> = {}): AssistantRes
     intent: 'search_tours',
     reply: { intent: 'search_tours', message: '幫您找到 1 團', tourIds: ['tour-1'] },
     messageDropped: false,
+    remindedToSearch: false,
     handoffReason: null,
     usage: { inputTokens: 6000, outputTokens: 800, cacheReadTokens: 4000 },
     shownTours: [{ tourId: 'tour-1', name: '歐洲 10 天' }],
