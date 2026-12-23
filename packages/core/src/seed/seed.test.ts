@@ -11,9 +11,8 @@ import { buildSeedRows, seedDatabase } from './seed.js'
 const TODAY = '2026-11-24'
 
 describe('範例資料', () => {
-  it('行程 6–10 團、FAQ 10–15 題', () => {
-    expect(seedTours.length).toBeGreaterThanOrEqual(6)
-    expect(seedTours.length).toBeLessThanOrEqual(10)
+  it('已發布的行程 20 團、FAQ 10–15 題', () => {
+    expect(seedTours.filter((t) => t.status !== 'draft')).toHaveLength(20)
     expect(seedFaqs.length).toBeGreaterThanOrEqual(10)
     expect(seedFaqs.length).toBeLessThanOrEqual(15)
   })
@@ -97,6 +96,7 @@ describe.skipIf(!testDatabaseUrl)('seedDatabase（整合測試）', () => {
     expect(await slugsAt('基隆')).toEqual([])
 
     const europe = await catalog.searchTours({ area: '歐洲' })
-    expect(europe.map((t) => t.slug)).toEqual(['europe-swiss-germany-10d'])
+    expect(europe.map((t) => t.slug)).toContain('europe-swiss-germany-10d')
+    expect(europe.every((t) => t.area === '歐洲')).toBe(true)
   })
 })
