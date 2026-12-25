@@ -15,8 +15,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.19.0",
-    "@line/bot-sdk": "^11.4.0",
+    "@anthropic-ai/sdk": "^1.24.0",
+    "@line/bot-sdk": "^11.5.0",
     "@travel/core": "workspace:*",
     "@travel/llm": "workspace:*",
     "bullmq": "^6.9.0",
@@ -27,8 +27,8 @@
   "devDependencies": {
     "@ngrok/ngrok": "^1.8.1",
     "@types/express": "^5.0.6",
-    "@types/node": "^22.20.5",
-    "tsx": "^4.23.15",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^4.1.5"
   }
