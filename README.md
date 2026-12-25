@@ -10,22 +10,20 @@
 
 > 目前狀態：核心功能已完成，也在 LINE 實機測試過；還沒部署到雲端。行程、價格與 FAQ 都是範例資料。
 
-## 使用範例
+## 使用畫面
 
-```text
-旅客：1 月有日本團嗎？
+<table>
+  <tr>
+    <th>問行程</th>
+    <th>接著追問</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/line-search.jpg" alt="旅客問 1 月有日本團嗎，Bot 列出 5 個行程的日期、價格與剩餘名額" width="380"></td>
+    <td valign="top"><img src="docs/images/line-follow-up.jpg" alt="旅客問第二團有沒有位置，Bot 回覆大阪團的每日行程與可報名梯次" width="380"></td>
+  </tr>
+</table>
 
-Bot ：東京富士山河口湖輕井澤五日（5 天）（範例資料）
-      最近一梯 2027/1/3｜NT$ 38,900｜剩 4 位
-      其他梯次最低 NT$ 35,900
-
-      大阪京都奈良神戶五日（5 天）（範例資料）
-      最近一梯 2027/1/17｜NT$ 39,900｜剩 11 位
-      …
-
-旅客：那第二團還有位子嗎？
-      → 從對話記憶找到「大阪京都奈良神戶五日」，重新查詢名額後回覆
-```
+追問時，Bot 從對話記憶找到「第二團」是哪一團，再重新查詢名額。
 
 ## 功能
 
@@ -58,6 +56,9 @@ flowchart TB
 Webhook 和 AI 分成兩個程序。AI 回答要好幾秒，但 LINE 要求 Webhook 盡快回應，所以 Webhook 只負責驗證和排隊，由 Worker 在背景處理。
 
 ### 旅客傳訊息到收到回覆
+
+<details>
+<summary>展開流程圖</summary>
 
 黃色是判斷，紫色是 AI 做的事，橘色是沒辦法正常回答時的處理。
 
@@ -93,6 +94,8 @@ flowchart TB
     class Signature,Duplicate,Limit,NeedData,Valid check
     class Reject,Skip,LimitReply,Fallback stop
 ```
+
+</details>
 
 AI 不會直接連到資料庫。它只能提出「想查什麼」，由程式驗證條件後代為查詢。整個過程超過 20 秒，就回覆「系統忙碌中」。
 
