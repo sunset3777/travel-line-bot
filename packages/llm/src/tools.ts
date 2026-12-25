@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { resolveMonthCandidates } from './monthRule.js'
 import type { ToolResults } from './numberCheck.js'
 import { createTourCodes, TOUR_CODE_PATTERN, type TourCodes } from './tourCodes.js'
+import { sortByNextDeparture } from './tourOrder.js'
 
 // AI 可以呼叫的三個工具，全部唯讀：request_human 只記下「AI 要求轉真人」，
 // 真正改轉真人狀態由 Worker 在回覆通過檢查後做（AI 手上沒有任何寫入能力）
@@ -183,7 +184,8 @@ export function createToolSession(dependencies: ToolDependencies): ToolSession {
           : yearOnly !== undefined
             ? { ...filter, year: yearOnly }
             : filter
-      const tours = await catalog.searchTours(searchFilter)
+      // 先排成旅客會看到的順序再給 AI，AI 說「第一團」時才會跟清單一致
+      const tours = sortByNextDeparture(await catalog.searchTours(searchFilter))
       rememberTours(tours)
       // 沒有月份條件時，空結果也回一組（yearMonth: null），讓 AI 知道「查過了、沒有」
       if (tours.length > 0 || yearMonth === null) {

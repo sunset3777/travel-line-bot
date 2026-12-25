@@ -234,6 +234,34 @@ describe('search_tours', () => {
     expect(JSON.parse(outcome.content).groups[0].yearMonth).toBeNull()
   })
 
+  it('給 AI 的行程依最近一梯出發日排好，跟旅客看到的清單同一個順序（實測開頭和清單順序不同）', async () => {
+    const { session, searchTours } = setup()
+    const makeDeparture = (departDate: string) => ({
+      id: `dep-${departDate}`,
+      departDate,
+      price: 39900,
+      seatsLeft: 6,
+    })
+    // 資料庫把熱門團排最前面：北海道 1/22 排在東京 1/6 前面
+    searchTours.mockResolvedValueOnce([
+      makeTourSummary({ id: 'hokkaido', isHot: true, nextDeparture: makeDeparture('2027-01-22') }),
+      makeTourSummary({ id: 'tokyo', nextDeparture: makeDeparture('2027-01-06') }),
+      makeTourSummary({ id: 'osaka', nextDeparture: makeDeparture('2027-01-20') }),
+    ])
+
+    const outcome = await session.runTool('search_tours', { place: '日本' })
+
+    const toursForModel: { id: string; nextDepartDate: string }[] = JSON.parse(outcome.content)
+      .groups[0].tours
+    expect(toursForModel.map((tour) => tour.nextDepartDate)).toEqual([
+      '2027-01-06',
+      '2027-01-20',
+      '2027-01-22',
+    ])
+    // 短編號也照同一個順序編：T1 就是清單的第一團
+    expect(toursForModel.map((tour) => tour.id)).toEqual(['T1', 'T2', 'T3'])
+  })
+
   it('promoOnly 傳給查詢，結果標出哪團有優惠（實測「最近打折的行程」答沒有）', async () => {
     const { session, searchTours, recordSearch } = setup()
     searchTours.mockResolvedValueOnce([makeTourSummary({ id: 't-promo', isPromo: true })])

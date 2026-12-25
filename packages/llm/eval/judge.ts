@@ -90,6 +90,16 @@ export function judgeCase(
     if (answer.text.includes(text)) failures.push(`回覆出現不該有的字「${text}」`)
   }
 
+  // 被丟掉的 message 旅客看不到，不檢查
+  if (expect.messageOrder && !answer.messageDropped) {
+    const message = answer.reply?.message ?? ''
+    const mentioned = expect.messageOrder.filter((place) => message.includes(place))
+    const actualOrder = mentioned.toSorted((a, b) => message.indexOf(a) - message.indexOf(b))
+    if (actualOrder.join() !== mentioned.join()) {
+      failures.push(`message 的順序是 ${actualOrder.join('、')}，清單是 ${mentioned.join('、')}`)
+    }
+  }
+
   for (const yearMonth of expect.searchedYearMonths ?? []) {
     if (!toolResults.searchedYearMonths.includes(yearMonth)) {
       const searched = toolResults.searchedYearMonths.join('、') || '無'
