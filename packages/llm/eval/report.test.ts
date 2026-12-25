@@ -16,14 +16,14 @@ function result(overrides: Partial<RunResult>): RunResult {
 }
 
 describe('考卷', () => {
-  it('48 題：一般 31 題、刁鑽 17 題，id 不重複', () => {
-    expect(evalCases).toHaveLength(48)
-    expect(evalCases.filter((evalCase) => evalCase.kind === 'tricky')).toHaveLength(17)
-    expect(new Set(evalCases.map((evalCase) => evalCase.id)).size).toBe(48)
+  it('49 題：一般 31 題、刁鑽 18 題，id 不重複', () => {
+    expect(evalCases).toHaveLength(49)
+    expect(evalCases.filter((evalCase) => evalCase.kind === 'tricky')).toHaveLength(18)
+    expect(new Set(evalCases.map((evalCase) => evalCase.id)).size).toBe(49)
   })
 
-  it('預估：一般題各 1 次＋刁鑽題各 3 次 = 82 次', () => {
-    expect(estimateCostUsd(evalCases).runs).toBe(82)
+  it('預估：一般題各 1 次＋刁鑽題各 3 次 = 85 次', () => {
+    expect(estimateCostUsd(evalCases).runs).toBe(85)
   })
 })
 
@@ -35,7 +35,7 @@ describe('runsPerCase', () => {
     expect(runsPerCase(normalCase!, 5)).toBe(5)
     expect(runsPerCase(trickyCase!, 5)).toBe(5)
     expect(runsPerCase(trickyCase!, 2)).toBe(3)
-    expect(estimateCostUsd(evalCases, 5).runs).toBe(240)
+    expect(estimateCostUsd(evalCases, 5).runs).toBe(245)
   })
 })
 

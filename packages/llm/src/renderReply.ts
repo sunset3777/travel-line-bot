@@ -23,6 +23,7 @@ import {
   SAMPLE_CONTENT_LABEL,
   SAMPLE_DATA_LABEL,
 } from './replyTexts.js'
+import { sortByNextDeparture } from './tourOrder.js'
 
 const MAX_DEPARTURES_SHOWN = 5
 const MAX_TOURS_SHOWN = 5
@@ -124,16 +125,9 @@ function renderTourBlock(tour: TourSummary): string {
   return lines.join('\n')
 }
 
-// 依最近一梯出發日由近到遠排（實測發現照 AI 的順序會亂跳，旅客通常想先看最快出發的團）。
-// 先排序再取前 5 團，超過 5 團時優先顯示最快出發的。sort 是穩定排序：同一天出發照 AI 的順序
-function sortByNextDeparture(tours: TourSummary[]): TourSummary[] {
-  return [...tours].sort((a, b) =>
-    a.nextDeparture.departDate.localeCompare(b.nextDeparture.departDate),
-  )
-}
-
 function renderTourList(input: RenderInput): RenderedReply {
   const { message, messageDropped } = checkedMessage(input)
+  // 不照 AI 給的順序（實測會亂跳）。先排序再取前 5 團，超過 5 團時優先顯示最快出發的
   const tours = sortByNextDeparture(pickInReplyOrder(input.reply.tourIds, input.toolResults.tours))
 
   if (tours.length === 0) {
