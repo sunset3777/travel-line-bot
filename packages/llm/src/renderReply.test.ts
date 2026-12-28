@@ -68,6 +68,33 @@ describe('renderReply：search_tours', () => {
     })
   })
 
+  it('message 提到的地方順序跟清單不同：丟掉 message，清單照送（考題實測 30 次有 4 次）', () => {
+    const northernTours = [
+      makeTourSummary({ id: 't1', region: '北歐', destinations: ['挪威'] }),
+      makeTourSummary({
+        id: 't2',
+        name: '北海道雪祭',
+        region: '北海道',
+        destinations: ['札幌'],
+        nextDeparture: { id: 'd2', departDate: '2027-02-03', price: 45900, seatsLeft: 2 },
+      }),
+    ]
+    const render = (message: string) =>
+      renderReply(
+        input(
+          { intent: 'search_tours', message, tourIds: ['t2', 't1'] },
+          { toolResults: { tours: northernTours, details: [] } },
+        ),
+      )
+
+    const wrongOrder = render('從北海道到北歐都有')
+    expect(wrongOrder.messageDropped).toBe(true)
+    expect(wrongOrder.text).not.toContain('都有')
+    expect(wrongOrder.shownTourIds).toEqual(['t1', 't2'])
+
+    expect(render('從北歐到北海道都有').messageDropped).toBe(false)
+  })
+
   it('message 寫「0 元」：丟掉 message，只送卡片（回歸測試：0 曾被當成「查到 0 筆細節」而放行）', () => {
     const result = renderReply(
       input(

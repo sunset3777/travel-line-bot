@@ -93,7 +93,12 @@ export function judgeCase(
   // 被丟掉的 message 旅客看不到，不檢查
   if (expect.messageOrder && !answer.messageDropped) {
     const message = answer.reply?.message ?? ''
-    const mentioned = expect.messageOrder.filter((place) => message.includes(place))
+    const mentioned = expect.messageOrder.flatMap((names) => {
+      const firstMention = names
+        .filter((name) => message.includes(name))
+        .toSorted((a, b) => message.indexOf(a) - message.indexOf(b))[0]
+      return firstMention === undefined ? [] : [firstMention]
+    })
     const actualOrder = mentioned.toSorted((a, b) => message.indexOf(a) - message.indexOf(b))
     if (actualOrder.join() !== mentioned.join()) {
       failures.push(`message 的順序是 ${actualOrder.join('、')}，清單是 ${mentioned.join('、')}`)

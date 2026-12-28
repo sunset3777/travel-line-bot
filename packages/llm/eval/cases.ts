@@ -29,8 +29,9 @@ export type EvalExpectation = {
   faqQuestion?: string
   // 回覆文字不可以出現這些字
   notContains?: string[]
-  // message 可以不提這些地名；有提到的話，先後順序要跟這裡一樣（清單的順序）
-  messageOrder?: string[]
+  // 清單的順序。每一團列出 AI 可能用的說法（例：['東京', '關東']），
+  // message 可以不提；有提到的話，先後要跟這裡一樣
+  messageOrder?: string[][]
   // search_tours 查過的年月要包含這些（檢查月份規則）
   searchedYearMonths?: string[]
 }
@@ -141,7 +142,13 @@ export const evalCases: EvalCase[] = [
       intent: 'search_tours',
       toolInput: { search_tours: { place: '日本', month: 1 } },
       tourSlugs: [TOKYO, OSAKA, HOKKAIDO],
-      messageOrder: ['東京', '大阪', '北海道', '九州'],
+      messageOrder: [
+        ['東京', '關東', '富士山'],
+        ['大阪', '關西'],
+        ['北海道', '道東'],
+        ['郵輪', '沖繩', '石垣島'],
+        ['九州', '福岡'],
+      ],
     },
   },
   {

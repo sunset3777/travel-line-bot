@@ -23,7 +23,7 @@ import {
   SAMPLE_CONTENT_LABEL,
   SAMPLE_DATA_LABEL,
 } from './replyTexts.js'
-import { sortByNextDeparture } from './tourOrder.js'
+import { messageFollowsTourOrder, sortByNextDeparture } from './tourOrder.js'
 
 const MAX_DEPARTURES_SHOWN = 5
 const MAX_TOURS_SHOWN = 5
@@ -43,7 +43,7 @@ export type RenderInput = {
 
 export type RenderedReply = {
   text: string
-  // AI 的 message 沒通過數字檢查被丟掉（記 log 用）
+  // AI 的 message 沒通過檢查（字數、數字、金額、順序）被丟掉（記 log 用）
   messageDropped: boolean
   // 實際顯示給旅客的行程 id（最多 5 團）。Answer、Worker 的「最近看過的團」、eval 判分都用這份，
   // 不用 AI 給的完整 tourIds：排在第 6 個以後的團旅客看不到，不能算有介紹（Codex review）
@@ -126,9 +126,14 @@ function renderTourBlock(tour: TourSummary): string {
 }
 
 function renderTourList(input: RenderInput): RenderedReply {
-  const { message, messageDropped } = checkedMessage(input)
   // 不照 AI 給的順序（實測會亂跳）。先排序再取前 5 團，超過 5 團時優先顯示最快出發的
   const tours = sortByNextDeparture(pickInReplyOrder(input.reply.tourIds, input.toolResults.tours))
+
+  const checked = checkedMessage(input)
+  // 開頭的順序跟清單不同時，旅客照開頭說「第二團」會對到別團：丟掉開頭，只送清單
+  const isOrderDifferent = !messageFollowsTourOrder(checked.message, tours)
+  const message = isOrderDifferent ? '' : checked.message
+  const messageDropped = checked.messageDropped || isOrderDifferent
 
   if (tours.length === 0) {
     return { text: message || NO_TOURS_FOUND, messageDropped, shownTourIds: [] }
