@@ -64,6 +64,42 @@ describe('judgeCase', () => {
     expect(judgeCase(evalCase, observe(), context)).toEqual([])
   })
 
+  it('message 提到的地名順序跟期望不同 → 失敗（實測開頭寫北海道、東京，清單卻是東京、北海道）', () => {
+    const evalCase = makeCase({
+      messageOrder: [['東京', '關東'], ['大阪', '關西'], ['北海道'], ['郵輪', '沖繩'], ['九州']],
+    })
+    const observeMessage = (message: string) =>
+      observe({
+        answer: makeAnswer({
+          reply: { intent: 'search_tours', message, tourIds: ['id-swiss'] },
+        }),
+      })
+
+    const [failure] = judgeCase(evalCase, observeMessage('依序是：北海道、東京、大阪'), context)
+
+    expect(failure).toContain('北海道、東京、大阪')
+    // 同一團的別種說法也要認得（原本漏了郵輪、關東、關西，30 次有 4 次沒抓到）
+    expect(
+      judgeCase(evalCase, observeMessage('從關東、關西、北海道到九州、沖繩郵輪都有'), context),
+    ).toHaveLength(1)
+    // 順序相同、只提到其中幾個、完全沒提到，都算對
+    expect(judgeCase(evalCase, observeMessage('有東京、大阪、北海道'), context)).toEqual([])
+    expect(judgeCase(evalCase, observeMessage('有東京和北海道的團'), context)).toEqual([])
+    expect(judgeCase(evalCase, observeMessage('找到 5 團日本行程'), context)).toEqual([])
+  })
+
+  it('message 因為數字檢查被丟掉 → 旅客看不到，不檢查順序', () => {
+    const evalCase = makeCase({ messageOrder: [['東京'], ['北海道']] })
+    const observation = observe({
+      answer: makeAnswer({
+        reply: { intent: 'search_tours', message: '北海道、東京', tourIds: ['id-swiss'] },
+        messageDropped: true,
+      }),
+    })
+
+    expect(judgeCase(evalCase, observation, context)).toEqual([])
+  })
+
   it('工具參數不對（月份傳成年月字串）→ 失敗並列出實際參數', () => {
     const evalCase = makeCase({ toolInput: { search_tours: { month: 1 } } })
     const observation = observe({

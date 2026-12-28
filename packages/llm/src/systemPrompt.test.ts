@@ -39,6 +39,10 @@ describe('buildSystemPrompt', () => {
     expect(fixedBlock?.text).not.toContain('2026-12-10')
   })
 
+  it('要求 message 不要自己列團名：清單由系統排，AI 再列一次順序可能不同', () => {
+    expect(fixedBlock?.text).toContain('介紹多團時，message 不要逐一列出團名')
+  })
+
   it('會變的內容放台北今天日期與是否上班時間', () => {
     expect(contextBlock?.text).toContain('2026-12-10')
     expect(contextBlock?.text).toContain('上班時間')
