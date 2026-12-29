@@ -1,6 +1,6 @@
 # 旅行社 LINE BOT
 
-歐爵旅行社 LINE 智慧客服（Demo 階段）。專案背景與設計決定見 [docs/project-context.md](docs/project-context.md)。
+以虛構旅行社為情境的 LINE 智慧客服（Demo 階段）。專案背景與設計決定見 [docs/project-context.md](docs/project-context.md)。
 
 ## 需求
 
@@ -17,7 +17,7 @@
    ```
 
 2. 建立**測試用**的 LINE 官方帳號並啟用 Messaging API
-   1. 到 [LINE Official Account Manager](https://manager.line.biz/) 登入，按「建立新帳號」，名稱例如「歐爵旅行社（測試）」。
+   1. 到 [LINE Official Account Manager](https://manager.line.biz/) 登入，按「建立新帳號」，名稱例如「旅行社（測試）」。
    2. 進入帳號 → 右上「設定」→ 左邊「Messaging API」→「啟用 Messaging API」，選或新建一個提供者（Provider）。
       綁定後無法更換提供者；之後的 LIFF channel 也要建在同一個提供者底下，旅客的 userId 才會一致。
    3. 取得兩個值：
