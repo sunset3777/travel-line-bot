@@ -1,5 +1,4 @@
 import type { SeedTour } from '../types.js'
-import { OFFICIAL_SITE } from './officialSite.js'
 
 // 第二批範例行程（11 團）：路線參考市面上常見的團體行程，文字自己寫；
 // 價格、名額、梯次、飯店都是範例值（畫面要標示「範例資料」）
@@ -19,7 +18,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '清水寺、嵐山渡月橋、奈良公園餵鹿，環球影城玩一整天。',
     description:
       '第一次去關西的經典路線：神戶北野異人館、京都清水寺與嵐山、日本環球影城一日，最後到奈良東大寺看鹿。',
-    officialUrl: `${OFFICIAL_SITE}/jptour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 大阪',
@@ -60,7 +59,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '由布院金鱗湖、阿蘇草千里、熊本城與柳川遊船，住一晚溫泉飯店。',
     description:
       '由布院溫泉街與金鱗湖散步，阿蘇草千里看火山地形，參觀熊本城，搭柳川遊船，最後到太宰府天滿宮祈福。',
-    officialUrl: `${OFFICIAL_SITE}/jptour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 福岡',
@@ -106,7 +105,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '海雲台天空膠囊列車、甘川洞文化村、慶州佛國寺與松島纜車。',
     description:
       '釜山海景與慶州古都一次走完：佛國寺、石窟庵，海雲台膠囊列車，甘川洞彩色村落，松島海上纜車。',
-    officialUrl: `${OFFICIAL_SITE}/jptour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 釜山',
@@ -152,7 +151,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '下龍灣過夜郵輪、陸龍灣手划船，河內三十六古街逛小吃。',
     description:
       '下龍灣住一晚郵輪、看驚訝洞與英雄島，陸龍灣搭手划船進長安名勝區，河內逛三十六古街與還劍湖。',
-    officialUrl: `${OFFICIAL_SITE}/sasiatour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 河內',
@@ -194,7 +193,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '清萊白廟與藍廟、清邁古城和夜市，走訪大象保育園區。',
     description:
       '清萊白廟、藍廟、觀音寺一日，清邁古城與雙龍寺，參觀不騎乘的大象保育園區，安排一次泰式按摩。',
-    officialUrl: `${OFFICIAL_SITE}/sasiatour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 清邁',
@@ -240,7 +239,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '魚尾獅公園、聖淘沙環球影城、馬六甲古城與吉隆坡雙子星塔。',
     description:
       '新加坡魚尾獅公園與聖淘沙環球影城，經新山進馬來西亞，遊馬六甲古城、吉隆坡雙子星塔與太子城粉紅清真寺。',
-    officialUrl: `${OFFICIAL_SITE}/sasiatour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 新加坡',
@@ -282,7 +281,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '烏布皇宮與梯田、海神廟夕陽，一天自由活動、一次花瓣浴 SPA。',
     description:
       '烏布皇宮、傳統市場與德格拉朗梯田，傍晚看海神廟夕陽，安排花瓣浴 SPA，留一整天在飯店或庫塔海灘放鬆。',
-    officialUrl: `${OFFICIAL_SITE}/sasiatour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 峇里島',
@@ -333,7 +332,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '布達佩斯多瑙河遊船、維也納熊布朗宮、湖區哈修塔特與布拉格。',
     description:
       '從布達佩斯玩到布拉格：多瑙河遊船、熊布朗宮、哈修塔特湖區、薩爾茲堡莫札特故居、庫倫洛夫彩繪塔、布拉格城堡。去程與回程在杜拜轉機。',
-    officialUrl: `${OFFICIAL_SITE}/eurtour2.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '高雄 → 布達佩斯（夜宿機上）',
@@ -406,7 +405,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '聖家堂、阿爾罕布拉宮、佩納宮與羅卡角，兩國經典一次走完。',
     description:
       '里斯本貝倫塔、辛特拉佩納宮與羅卡角，塞維亞西班牙廣場、格拉納達阿爾罕布拉宮、托雷多古城、馬德里、塞哥維亞水道橋，最後到巴塞隆納看聖家堂。',
-    officialUrl: `${OFFICIAL_SITE}/eurtour2.asp`,
+    officialUrl: null,
     itinerary: [
       { title: '高雄 → 里斯本（夜宿機上）', spots: ['杜拜機場轉機'], meals: '機上', hotel: '機上' },
       {
@@ -485,7 +484,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '雪梨歌劇院、藍山三姊妹岩、菲利普島小企鵝與大洋路十二使徒岩。',
     description:
       '雪梨港灣與歌劇院、藍山國家公園三姊妹岩，飛往墨爾本看菲利普島小企鵝歸巢，走一段大洋路看十二使徒岩。去程與回程在新加坡轉機。',
-    officialUrl: `${OFFICIAL_SITE}/austour2.asp`,
+    officialUrl: null,
     itinerary: [
       { title: '高雄 → 雪梨（夜宿機上）', spots: ['樟宜機場轉機'], meals: '機上', hotel: '機上' },
       {
@@ -534,7 +533,7 @@ export const moreSeedTours: SeedTour[] = [
     summary: '台中集合上車，阿里山看日出、走巨木步道，日月潭搭船遊湖。',
     description:
       '台中高鐵站集合，經奮起湖老街上阿里山，隔天看日出與巨木群，走新中橫經塔塔加到日月潭，最後一天搭船遊湖。',
-    officialUrl: `${OFFICIAL_SITE}/twtour.asp`,
+    officialUrl: null,
     itinerary: [
       {
         title: '台中 → 阿里山',
