@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/sunset3777/travel-line-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/sunset3777/travel-line-bot/actions/workflows/ci.yml)
 
-旅客在 LINE 用平常說話的方式問行程，Bot 查資料庫後回覆，也能接著追問、回答常見問題。
+以旅行社客服為情境的個人 side project。旅客在 LINE 用平常說話的方式問行程，Bot 查資料庫後回覆，也能接著追問、回答常見問題。
 
-**AI 負責聽懂問題，價格、日期、名額由程式從資料庫取出。** 旅行社最怕報錯價，而語言模型有可能編出數字，所以整個系統圍繞這個分工設計。
+**AI 負責聽懂問題，價格、日期、名額由程式從資料庫取出。** 客服最怕報錯價，而語言模型有可能編出數字，所以整個系統圍繞這個分工設計。
 
 <!-- Demo 影片錄好後放這裡 -->
 
-> 目前狀態：核心功能已完成，也在 LINE 實機測試過；還沒部署到雲端。行程、價格與 FAQ 都是範例資料。
+> 目前狀態：核心功能已完成，我用測試帳號在 LINE 實測過；還沒部署到雲端，也沒有對外營運。行程、價格與 FAQ 都是範例資料。
 
 ## 使用畫面
 
@@ -63,7 +63,7 @@ flowchart TB
     Worker -->|回覆| LINE
     Worker <-->|理解問題| Claude[Claude API]
     Worker <-->|查行程、存對話| DB[(PostgreSQL)]
-    Staff([旅行社人員]) -.->|登入、上架行程| Admin[Next.js 後台<br/>規劃中]
+    Staff([後台管理者]) -.->|登入、上架行程| Admin[Next.js 後台<br/>規劃中]
     Admin -.->|驗證後寫入| DB
 
     classDef planned stroke-dasharray: 5 5
@@ -116,7 +116,7 @@ flowchart TB
 
 AI 不會直接連到資料庫。它只能提出「想查什麼」，由程式驗證條件後代為查詢。整個過程超過 20 秒，就回覆「系統忙碌中」。
 
-### 旅行社上架行程（規劃中）
+### 後台上架行程（規劃中）
 
 <details>
 <summary>展開流程圖</summary>
@@ -178,7 +178,7 @@ flowchart TB
 
 ### 2. 實測抓到的問題，用程式擋下
 
-在 LINE 實測時，旅客連續幾題都查不到，接著問「有去東京的團嗎」，AI 沒有查資料庫就回答沒有，但其實有團。
+我在 LINE 實測時，連續幾題都查不到，接著問「有去東京的團嗎」，AI 沒有查資料庫就回答沒有，但其實有團。
 
 我沒有只在提示詞加強調，而是讓程式判斷 AI 這一輪有沒有查過；沒查就要求它先查，仍不查就請旅客找專人。這個情境也加進考卷，2026-12-23 的 390 次測試中擋下 7 次，重查後都答對。
 
@@ -240,7 +240,7 @@ pnpm test    # 需要先執行 pnpm db:up
 pnpm eval    # 用真的 Claude 跑考卷，會花費 API 額度
 ```
 
-目前有 569 個自動化測試，不會呼叫真的 Claude。每個 PR 都會在 GitHub Actions 跑格式、ESLint、型別、測試、build 和套件安全檢查。
+目前有 586 個自動化測試，不會呼叫真的 Claude。每個 PR 都會在 GitHub Actions 跑格式、ESLint、型別、測試、build 和套件安全檢查。
 
 ## 開發方式
 
